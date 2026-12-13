@@ -198,28 +198,28 @@ export function PublicBenefitTrackingWidget() {
   return (
     <div id="benefit-tracking-inquiry" className="w-full max-w-5xl mx-auto space-y-6">
       {/* Search Container Card */}
-      <Card className="border border-[#283b5c] bg-[#162136] shadow-md rounded-lg overflow-hidden">
-        {/* Official Government Blue & Gold Top Banner Stripe */}
-        <div className="h-1.5 w-full bg-[#1877F2] flex">
+      <Card className="border border-slate-200 bg-white shadow-md rounded-xl overflow-hidden">
+        {/* Official Government Teal-Indigo & Gold Top Banner Stripe */}
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#0f4c5c] via-[#154c79] to-[#1e3a8a] flex">
           <div className="h-full w-32 bg-amber-400" />
         </div>
 
-        <CardHeader className="pb-4">
+        <CardHeader className="pb-4 border-b border-slate-100">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
                 <Badge variant="army" className="text-[11px] font-semibold py-0.5 px-2">
                   ระบบ WeR-RTA Tracking
                 </Badge>
-                <span className="text-xs text-blue-300/80">
+                <span className="text-xs font-medium text-[#1e3a8a]/80">
                   ศปก.ทบ. • กพ.ทบ.
                 </span>
               </div>
-              <CardTitle className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center gap-2">
-                <Search className="h-5 w-5 text-[#1877F2]" />
+              <CardTitle className="text-xl sm:text-2xl font-bold text-slate-900 mt-1.5 flex items-center gap-2">
+                <Search className="h-5 w-5 text-[#0f4c5c]" />
                 ติดตามสถานะสิทธิและสวัสดิการกำลังพล
               </CardTitle>
-              <CardDescription className="text-xs text-slate-300 mt-1">
+              <CardDescription className="text-xs text-slate-500 mt-1">
                 ตรวจสอบความคืบหน้าการพิจารณาสิทธิ เงินสงเคราะห์ บำนาญพิเศษ และทุนการศึกษา ด้วยเลขบัตรประชาชนและวันเกิด
               </CardDescription>
             </div>
@@ -229,7 +229,7 @@ export function PublicBenefitTrackingWidget() {
                 variant="outline"
                 size="sm"
                 onClick={handleReset}
-                className="text-xs gap-1.5 self-start sm:self-auto"
+                className="text-xs gap-1.5 self-start sm:self-auto border-slate-300 text-slate-700 hover:bg-slate-50"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 ค้นหาใหม่
@@ -238,15 +238,15 @@ export function PublicBenefitTrackingWidget() {
           </div>
         </CardHeader>
 
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-5">
           {/* Inquiry Form */}
           <form onSubmit={handleSearch} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* National ID (13 Digits) */}
               <div className="space-y-1.5">
-                <Label htmlFor="tracking-national-id" className="text-xs font-bold text-slate-100 flex items-center gap-1.5">
-                  <CreditCard className="h-3.5 w-3.5 text-blue-400" />
-                  เลขประจำตัวประชาชน 13 หลัก <span className="text-rose-400">*</span>
+                <Label htmlFor="tracking-national-id" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <CreditCard className="h-3.5 w-3.5 text-[#0f4c5c]" />
+                  เลขประจำตัวประชาชน 13 หลัก <span className="text-rose-600">*</span>
                 </Label>
                 <Input
                   id="tracking-national-id"
@@ -255,19 +255,19 @@ export function PublicBenefitTrackingWidget() {
                   value={nationalId}
                   onChange={handleNationalIdChange}
                   placeholder="เช่น 3100600492811 หรือ 1100400289112"
-                  className="font-mono text-sm tracking-wide h-10 bg-[#0d1526] border-[#283b5c] text-white placeholder:text-slate-500 focus-visible:ring-[#1877F2]"
+                  className="font-mono text-sm tracking-wide h-10 bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus-visible:ring-[#0f4c5c]"
                   required
                 />
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-500">
                   {nationalId ? `รูปแบบ: ${formatNationalIdDisplay(nationalId)} (${nationalId.length}/13 หลัก)` : "ระบุตัวเลข 13 หลักของกำลังพลหรือทายาทผู้มีสิทธิ"}
                 </p>
               </div>
 
               {/* Date of Birth (Thai Buddhist Era พ.ศ.) */}
               <div className="space-y-1.5">
-                <Label htmlFor="tracking-birth-day" className="text-xs font-bold text-slate-100 flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-blue-400" />
-                  วันเดือนปีเกิด (พ.ศ.) <span className="text-rose-400">*</span>
+                <Label htmlFor="tracking-birth-day" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-[#0f4c5c]" />
+                  วันเดือนปีเกิด (พ.ศ.) <span className="text-rose-600">*</span>
                 </Label>
                 <div className="grid grid-cols-12 gap-2">
                   {/* วัน */}
@@ -279,7 +279,7 @@ export function PublicBenefitTrackingWidget() {
                       setBirthDay(e.target.value);
                       if (error) setError(null);
                     }}
-                    className="col-span-3 h-10 rounded-md border border-[#283b5c] bg-[#0d1526] text-white px-2 text-xs focus:outline-none focus:ring-1 focus:ring-[#1877F2]"
+                    className="col-span-3 h-10 rounded-md border border-slate-300 bg-white text-slate-900 px-2 text-xs focus:outline-none focus:ring-1 focus:ring-[#0f4c5c]"
                     required
                   >
                     <option value="">วัน</option>
@@ -304,7 +304,7 @@ export function PublicBenefitTrackingWidget() {
                       }
                       if (error) setError(null);
                     }}
-                    className="col-span-5 h-10 rounded-md border border-[#283b5c] bg-[#0d1526] text-white px-2 text-xs focus:outline-none focus:ring-1 focus:ring-[#1877F2]"
+                    className="col-span-5 h-10 rounded-md border border-slate-300 bg-white text-slate-900 px-2 text-xs focus:outline-none focus:ring-1 focus:ring-[#0f4c5c]"
                     required
                   >
                     <option value="">เดือน</option>
@@ -329,7 +329,7 @@ export function PublicBenefitTrackingWidget() {
                       }
                       if (error) setError(null);
                     }}
-                    className="col-span-4 h-10 rounded-md border border-[#283b5c] bg-[#0d1526] text-white px-2 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-[#1877F2]"
+                    className="col-span-4 h-10 rounded-md border border-slate-300 bg-white text-slate-900 px-2 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-[#0f4c5c]"
                     required
                   >
                     <option value="">ปี พ.ศ.</option>
@@ -340,7 +340,7 @@ export function PublicBenefitTrackingWidget() {
                     ))}
                   </select>
                 </div>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-500">
                   {birthDate
                     ? `วันเกิดที่เลือก: ${parseInt(birthDay, 10)} ${THAI_MONTHS_FULL.find((m) => m.value === birthMonth)?.label || ""} พ.ศ. ${birthYearBE}`
                     : "เลือกวัน เดือน และปี พ.ศ. เกิดเพื่อยืนยันตัวตนเจ้าของสิทธิ"}
@@ -349,30 +349,30 @@ export function PublicBenefitTrackingWidget() {
             </div>
 
             {/* Quick Testing Presets */}
-            <div className="rounded-md bg-[#111b2e] p-3 border border-[#243656] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <span className="text-slate-300 flex items-center gap-1.5 font-medium">
-                <HelpCircle className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+            <div className="rounded-lg bg-slate-50 p-3 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <span className="text-slate-600 flex items-center gap-1.5 font-medium">
+                <HelpCircle className="h-3.5 w-3.5 text-amber-500 shrink-0" />
                 ตัวอย่างข้อมูลทดสอบระบบ:
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setSampleData("3100600492811", "1984-08-15")}
-                  className="px-2.5 py-1 rounded border border-[#2e446b] bg-[#1a2942] hover:bg-[#1877F2] text-blue-100 hover:text-white font-medium text-[11px] transition-colors"
+                  className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-[#0f4c5c] hover:border-[#0f4c5c] text-slate-700 hover:text-white font-medium text-[11px] transition-colors shadow-2xs"
                 >
                   กำลังพล จชต. (พ.ท. วีรชาติ)
                 </button>
                 <button
                   type="button"
                   onClick={() => setSampleData("1100400289112", "1986-11-20")}
-                  className="px-2.5 py-1 rounded border border-[#2e446b] bg-[#1a2942] hover:bg-[#1877F2] text-blue-100 hover:text-white font-medium text-[11px] transition-colors"
+                  className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-[#0f4c5c] hover:border-[#0f4c5c] text-slate-700 hover:text-white font-medium text-[11px] transition-colors shadow-2xs"
                 >
                   ทายาทคู่สมรส (นางพิมพา)
                 </button>
                 <button
                   type="button"
                   onClick={() => setSampleData("3940100284712", "1990-03-24")}
-                  className="px-2.5 py-1 rounded border border-[#2e446b] bg-[#1a2942] hover:bg-[#1877F2] text-blue-100 hover:text-white font-medium text-[11px] transition-colors"
+                  className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-[#0f4c5c] hover:border-[#0f4c5c] text-slate-700 hover:text-white font-medium text-[11px] transition-colors shadow-2xs"
                 >
                   กำลังพลทุพพลภาพ (ร.อ. ธนากร)
                 </button>
@@ -384,7 +384,7 @@ export function PublicBenefitTrackingWidget() {
               <Button
                 type="submit"
                 disabled={loading}
-                className="bg-[#1877F2] hover:bg-[#166fe5] text-white text-xs sm:text-sm font-semibold h-10 px-6 gap-2 shadow-sm border-0"
+                className="bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] hover:from-[#0c3d4a] hover:to-[#172e6e] text-white text-xs sm:text-sm font-semibold h-10 px-6 gap-2 shadow-sm border-0"
               >
                 {loading ? (
                   <>
@@ -403,7 +403,7 @@ export function PublicBenefitTrackingWidget() {
 
           {/* Error Message */}
           {error && (
-            <div className="p-3.5 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs flex items-center gap-2">
+            <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
               <span>{error}</span>
             </div>
@@ -411,20 +411,20 @@ export function PublicBenefitTrackingWidget() {
 
           {/* Results: Verified Person & Tracking Timeline */}
           {personInfo && (
-            <div className="space-y-6 pt-4 border-t border-slate-200 dark:border-slate-800">
+            <div className="space-y-6 pt-4 border-t border-slate-200">
               {/* Person Summary Card */}
-              <div className="rounded-lg border border-[#1877F2]/40 bg-[#111e36] p-4 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#243656] pb-2.5">
+              <div className="rounded-lg border border-[#0f4c5c]/20 bg-gradient-to-br from-teal-50/60 to-blue-50/60 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/80 pb-2.5">
                   <div className="flex items-center gap-2.5">
-                    <div className="p-2 rounded-md bg-[#1877F2] text-white">
+                    <div className="p-2 rounded-md bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] text-white shadow-xs">
                       <User className="h-5 w-5 text-white" />
                     </div>
                     <div>
-                      <h3 className="text-base font-bold text-white">
+                      <h3 className="text-base font-bold text-slate-900">
                         {personInfo.fullName}
                       </h3>
-                      <p className="text-xs text-slate-300">
-                        สถานะ: <strong className="text-blue-200">{personInfo.relationship || "ผู้มีสิทธิ"}</strong>
+                      <p className="text-xs text-slate-600">
+                        สถานะ: <strong className="text-[#0f4c5c]">{personInfo.relationship || "ผู้มีสิทธิ"}</strong>
                         {personInfo.militaryId ? ` • เลขทหาร ${personInfo.militaryId}` : ""}
                       </p>
                     </div>
@@ -437,21 +437,21 @@ export function PublicBenefitTrackingWidget() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div>
-                    <span className="text-[11px] text-slate-400 block">เลขประจำตัวประชาชน:</span>
-                    <span className="font-mono font-semibold text-white">
+                    <span className="text-[11px] text-slate-500 block">เลขประจำตัวประชาชน:</span>
+                    <span className="font-mono font-semibold text-slate-900">
                       {maskNationalId(personInfo.nationalId)}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[11px] text-slate-400 block">หน่วยปฏิบัติราชการสนาม (ศปก.ทบ.):</span>
-                    <span className="font-semibold text-blue-300 flex items-center gap-1">
-                      <Shield className="h-3 w-3 shrink-0 text-[#1877F2]" />
+                    <span className="text-[11px] text-slate-500 block">หน่วยปฏิบัติราชการสนาม (ศปก.ทบ.):</span>
+                    <span className="font-semibold text-[#1e3a8a] flex items-center gap-1">
+                      <Shield className="h-3 w-3 shrink-0 text-[#0f4c5c]" />
                       {personInfo.fieldUnit || "-"}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[11px] text-slate-400 block">คำสั่งรับรองราชการสนาม:</span>
-                    <span className="font-medium text-slate-100">
+                    <span className="text-[11px] text-slate-500 block">คำสั่งรับรองราชการสนาม:</span>
+                    <span className="font-medium text-slate-800">
                       {personInfo.orderNo || "-"}
                     </span>
                   </div>
@@ -461,41 +461,41 @@ export function PublicBenefitTrackingWidget() {
               {/* Tracking Items & Step-by-Step Timelines */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                    <FileCheck className="h-4 w-4 text-[#1877F2]" />
+                  <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <FileCheck className="h-4 w-4 text-[#0f4c5c]" />
                     รายการสิทธิประโยชน์ที่อยู่ในขั้นตอนการดำเนินงาน ({trackingList.length} รายการ)
                   </h4>
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-slate-500">
                     อัปเดตล่าสุด: วันนี้
                   </span>
                 </div>
 
                 {trackingList.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-400 border border-[#283b5c] rounded-md">
+                  <div className="p-8 text-center text-xs text-slate-500 border border-slate-200 bg-slate-50/50 rounded-lg">
                     ไม่พบรายการสิทธิที่อยู่ระหว่างการติดตาม
                   </div>
                 ) : (
                   trackingList.map((item, idx) => (
                     <Card
                       key={item.id || idx}
-                      className="border border-[#283b5c] shadow-sm rounded-lg overflow-hidden bg-[#111b2e]"
+                      className="border border-slate-200 shadow-sm rounded-xl overflow-hidden bg-white"
                     >
                       {/* Item Header */}
-                      <div className="p-4 bg-[#16233b] border-b border-[#243656] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="p-4 bg-slate-50/80 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#1877F2]/20 border border-[#1877F2]/40 text-blue-200">
+                            <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-[#0f4c5c]">
                               {item.trackingNumber}
                             </span>
-                            <span className="text-[11px] font-semibold text-blue-300">
+                            <span className="text-[11px] font-semibold text-[#1e3a8a]">
                               {item.categoryLabel}
                             </span>
                           </div>
-                          <h5 className="font-bold text-sm text-white mt-1">
+                          <h5 className="font-bold text-sm text-slate-900 mt-1">
                             {item.benefitName}
                           </h5>
                           {item.notes && (
-                            <p className="text-xs text-slate-300">
+                            <p className="text-xs text-slate-600">
                               {item.notes}
                             </p>
                           )}
@@ -507,20 +507,20 @@ export function PublicBenefitTrackingWidget() {
                               item.currentStatus === "RECEIVED"
                                 ? "bg-emerald-600 text-white"
                                 : item.currentStatus === "DISBURSED"
-                                ? "bg-[#1877F2] text-white"
+                                ? "bg-[#0f4c5c] text-white"
                                 : item.currentStatus === "APPROVED"
-                                ? "bg-blue-600 text-white"
+                                ? "bg-[#1e3a8a] text-white"
                                 : "bg-amber-600 text-white"
                             }`}
                           >
                             {item.statusLabel}
                           </Badge>
                           {item.approvedAmount ? (
-                            <div className="font-mono font-bold text-sm text-white mt-1">
+                            <div className="font-mono font-bold text-sm text-slate-900 mt-1">
                               {formatCurrency(item.approvedAmount)} บาท
                             </div>
                           ) : item.requestedAmount > 0 ? (
-                            <div className="font-mono text-xs text-slate-300 mt-1">
+                            <div className="font-mono text-xs text-slate-600 mt-1">
                               วงเงินขอ: {formatCurrency(item.requestedAmount)} บาท
                             </div>
                           ) : null}
@@ -530,13 +530,13 @@ export function PublicBenefitTrackingWidget() {
                       <CardContent className="p-4 space-y-5">
                         {/* 5-Step Visual Timeline */}
                         <div className="space-y-2">
-                          <div className="text-xs font-bold text-blue-200">
+                          <div className="text-xs font-bold text-[#0f4c5c]">
                             ขั้นตอนการดำเนินการ (Tracking Timeline):
                           </div>
 
                           <div className="relative">
                             {/* Horizontal Line for Desktop */}
-                            <div className="hidden md:block absolute top-4 left-6 right-6 h-0.5 bg-[#283b5c] z-0" />
+                            <div className="hidden md:block absolute top-4 left-6 right-6 h-0.5 bg-slate-200 z-0" />
 
                             <div className="grid grid-cols-1 md:grid-cols-5 gap-3 relative z-10">
                               {item.timeline.map((step) => {
@@ -546,20 +546,20 @@ export function PublicBenefitTrackingWidget() {
                                 return (
                                   <div
                                     key={step.step}
-                                    className={`flex md:flex-col items-start gap-3 md:gap-2 p-2.5 rounded-md transition-all ${
+                                    className={`flex md:flex-col items-start gap-3 md:gap-2 p-2.5 rounded-lg transition-all ${
                                       isCurrent
-                                        ? "bg-[#1877F2]/15 border border-[#1877F2]"
-                                        : "bg-[#162136] border border-[#243656]"
+                                        ? "bg-blue-50/80 border border-[#1e3a8a]/40 shadow-2xs"
+                                        : "bg-slate-50/80 border border-slate-200"
                                     }`}
                                   >
                                     {/* Step Circle Badge */}
                                     <div
                                       className={`h-8 w-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
                                         isCompleted
-                                          ? "bg-[#1877F2] text-white shadow-xs"
+                                          ? "bg-[#0f4c5c] text-white shadow-xs"
                                           : isCurrent
-                                          ? "bg-amber-500 text-white ring-4 ring-amber-500/30"
-                                          : "bg-[#1f2e4a] text-slate-400"
+                                          ? "bg-amber-500 text-white ring-4 ring-amber-500/20"
+                                          : "bg-slate-200 text-slate-500"
                                       }`}
                                     >
                                       {isCompleted ? (
@@ -575,25 +575,25 @@ export function PublicBenefitTrackingWidget() {
                                         <span
                                           className={`font-bold text-xs ${
                                             isCurrent
-                                              ? "text-blue-200"
+                                              ? "text-[#1e3a8a]"
                                               : isCompleted
-                                              ? "text-white"
-                                              : "text-slate-400"
+                                              ? "text-slate-900"
+                                              : "text-slate-500"
                                           }`}
                                         >
                                           {step.title}
                                         </span>
                                         {isCurrent && (
-                                          <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40 px-1.5 py-0.2 rounded font-semibold animate-pulse">
+                                          <span className="text-[10px] bg-amber-100 text-amber-800 border border-amber-300 px-1.5 py-0.2 rounded font-semibold animate-pulse">
                                             ปัจจุบัน
                                           </span>
                                         )}
                                       </div>
-                                      <p className="text-[11px] text-slate-300 leading-snug">
+                                      <p className="text-[11px] text-slate-600 leading-snug">
                                         {step.description}
                                       </p>
                                       {step.date && (
-                                        <span className="text-[10px] text-blue-300/80 font-mono block pt-0.5">
+                                        <span className="text-[10px] text-[#0f4c5c] font-mono block pt-0.5">
                                           {step.date}
                                         </span>
                                       )}
@@ -607,20 +607,20 @@ export function PublicBenefitTrackingWidget() {
 
                         {/* Payment / Disbursement Details (if available) */}
                         {item.paymentMethod && (
-                          <div className="rounded bg-slate-50 dark:bg-slate-800/60 p-3 border border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                          <div className="rounded-lg bg-slate-50 p-3 border border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                             <div>
                               <span className="text-[10px] text-slate-500 block">วิธีการจ่ายเงิน:</span>
-                              <span className="font-medium text-slate-800 dark:text-slate-200">{item.paymentMethod}</span>
+                              <span className="font-medium text-slate-800">{item.paymentMethod}</span>
                             </div>
                             <div>
                               <span className="text-[10px] text-slate-500 block">ธนาคาร & เลขที่บัญชี:</span>
-                              <span className="font-medium text-slate-800 dark:text-slate-200">
+                              <span className="font-medium text-slate-800">
                                 {item.bankName || "ธนาคารกรุงไทย"} ({item.bankAccountNumber || "xxx-x-xx789-0"})
                               </span>
                             </div>
                             <div>
                               <span className="text-[10px] text-slate-500 block">เลขอ้างอิงคำสั่งจ่าย:</span>
-                              <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                              <span className="font-mono font-bold text-[#0f4c5c]">
                                 {item.paymentReference || "อยู่ระหว่างออกคำสั่งจ่าย"}
                               </span>
                             </div>

@@ -2,9 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { OfficialDocumentService, DocumentTemplateType } from "@/core/use-cases/documents/OfficialDocumentService";
 import { militaryStore } from "@/infrastructure/database/repositories/MilitaryStoreManager";
 import { AuditLogger } from "@/infrastructure/logging/audit-logger";
+import { authorizeRoles } from "@/infrastructure/auth/rbac-guard";
+import { Role } from "@/core/domain/value-objects/enums";
 
 export async function GET(req: NextRequest) {
   try {
+    const auth = await authorizeRoles(
+      [Role.SUPERADMIN, Role.ADMIN, Role.COMMANDER, Role.STAFF, Role.AUDITOR],
+      req
+    );
+    if (!auth.authorized) return auth.response!;
+
     const { searchParams } = new URL(req.url);
     const template = (searchParams.get("template") as DocumentTemplateType) || "BENEFIT_SUMMARY";
     const personnelId = searchParams.get("personnelId") || "mil-001";

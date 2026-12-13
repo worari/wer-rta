@@ -50,7 +50,22 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
 
-    const hashedPassword = bcrypt.hashSync(body.password || "password1234", 10);
+    const requestedRole = (body.role || Role.STAFF) as Role;
+    if (requestedRole === Role.SUPERADMIN && auth.user?.role !== Role.SUPERADMIN) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden: เฉพาะ SUPERADMIN เท่านั้นที่สามารถสร้างบัญชี SUPERADMIN ได้" },
+        { status: 403 }
+      );
+    }
+
+    if (typeof body.password !== "string" || body.password.trim().length < 8) {
+      return NextResponse.json(
+        { success: false, error: "กรุณาระบุรหัสผ่านอย่างน้อย 8 ตัวอักษร" },
+        { status: 400 }
+      );
+    }
+
+    const hashedPassword = bcrypt.hashSync(body.password, 10);
     const email = (body.email || "").trim().toLowerCase();
 
     let createdUser: any = null;

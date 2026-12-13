@@ -14,11 +14,19 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import https from "https";
+import { authorizeRoles } from "@/infrastructure/auth/rbac-guard";
+import { Role } from "@/core/domain/value-objects/enums";
 
 export const dynamic = "force-dynamic";
 
-const PFM_API_KEY = process.env.PFM_API_KEY ?? "pfm_45f84d41fb09853dfc58879d317859443365bab730b89a4c";
 const PFM_BASE_URL = (process.env.PFM_BASE_URL ?? "https://pfm.rta.mi.th").replace(/\/$/, "");
+const UNIT_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
+const MAX_UNIT_DETAILS_CACHE = 100;
+
+function getPfmApiKey(): string | null {
+  const key = process.env.PFM_API_KEY?.trim();
+  return key ? key : null;
+}
 
 /**
  * Robust fetch helper to connect to PFM API
@@ -27,8 +35,13 @@ const PFM_BASE_URL = (process.env.PFM_BASE_URL ?? "https://pfm.rta.mi.th").repla
  *    falls back to direct secure gateway IP (103.146.204.39) with servername: pfm.rta.mi.th
  */
 async function fetchFromPfm(endpointPath: string): Promise<any> {
+  const apiKey = getPfmApiKey();
+  if (!apiKey) {
+    throw new Error("PFM_API_KEY is not configured");
+  }
+
   const pfmHeaders = {
-    "x-api-key": PFM_API_KEY,
+    "x-api-key": apiKey,
     "Accept": "application/json",
     "User-Agent": "wer-rta-benefit-system/1.0",
   };
@@ -65,7 +78,7 @@ async function fetchFromPfm(endpointPath: string): Promise<any> {
         method: "GET",
         headers: {
           Host: "pfm.rta.mi.th",
-          "x-api-key": PFM_API_KEY,
+          "x-api-key": apiKey,
           Accept: "application/json",
           "User-Agent": "wer-rta-benefit-system/1.0",
         },
@@ -128,6 +141,23 @@ const CACHE_TTL_UNITS_MS = 15 * 60 * 1000; // 15 minutes
 const unitDetailsCache = new Map<string, { timestamp: number; data: any }>();
 const CACHE_TTL_UNIT_MS = 10 * 60 * 1000; // 10 minutes
 
+function setUnitDetailsCache(unitId: string, data: any, now: number) {
+  // Evict expired entries first
+  for (const [k, v] of unitDetailsCache.entries()) {
+    if (now - v.timestamp >= CACHE_TTL_UNIT_MS) {
+      unitDetailsCache.delete(k);
+    }
+  }
+  // Evict oldest entry if at capacity
+  if (!unitDetailsCache.has(unitId) && unitDetailsCache.size >= MAX_UNIT_DETAILS_CACHE) {
+    const oldestKey = unitDetailsCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      unitDetailsCache.delete(oldestKey);
+    }
+  }
+  unitDetailsCache.set(unitId, { timestamp: now, data });
+}
+
 let pfmGlobalPersonnelIndex: PfmIndexedSoldier[] | null = null;
 let pfmGlobalIndexLoadingPromise: Promise<PfmIndexedSoldier[]> | null = null;
 let pfmGlobalIndexTimestamp = 0;
@@ -144,7 +174,7 @@ async function getPfmGlobalPersonnelIndex(): Promise<PfmIndexedSoldier[]> {
 
   pfmGlobalIndexLoadingPromise = (async () => {
     try {
-      const json = await fetchFromPfm("/api/v1/external/units?limit=200");
+      const json = await fetchFromPfm("/api/v1/external/units?limit=1000");
       if (!json?.success) {
         throw new Error("Failed to fetch units from PFM");
       }
@@ -153,9 +183,9 @@ async function getPfmGlobalPersonnelIndex(): Promise<PfmIndexedSoldier[]> {
       cachedUnits = { timestamp: now, data: json.data?.items ?? [] };
 
       const allSoldiers: PfmIndexedSoldier[] = [];
-      const batchSize = 10;
+      const batchSize = 25;
 
-      for (let i = 0; i < Math.min(units.length, 50); i += batchSize) {
+      for (let i = 0; i < units.length; i += batchSize) {
         const batch = units.slice(i, i + batchSize);
         await Promise.all(
           batch.map(async (u) => {
@@ -163,7 +193,6 @@ async function getPfmGlobalPersonnelIndex(): Promise<PfmIndexedSoldier[]> {
               const uJson = await fetchFromPfm(`/api/v1/external/units/${u.id}`);
               if (!uJson?.success) return;
               const pList = uJson.data?.personnel ?? [];
-              unitDetailsCache.set(u.id, { timestamp: now, data: uJson.data });
 
               for (const p of pList) {
                 const fn = p.firstName || (p.fullName ? p.fullName.split(" ")[0] : "");
@@ -212,6 +241,19 @@ async function getPfmGlobalPersonnelIndex(): Promise<PfmIndexedSoldier[]> {
 }
 
 export async function GET(req: NextRequest) {
+  const auth = await authorizeRoles(
+    [Role.SUPERADMIN, Role.ADMIN, Role.COMMANDER, Role.STAFF, Role.AUDITOR],
+    req
+  );
+  if (!auth.authorized) return auth.response!;
+
+  if (!getPfmApiKey()) {
+    return NextResponse.json(
+      { success: false, error: "PFM API service is not configured (missing PFM_API_KEY)" },
+      { status: 503 }
+    );
+  }
+
   const { searchParams } = new URL(req.url);
 
   const mode       = searchParams.get("mode") ?? "";
@@ -230,7 +272,7 @@ export async function GET(req: NextRequest) {
     }
 
     try {
-      const json = await fetchFromPfm("/api/v1/external/units?limit=200");
+      const json = await fetchFromPfm("/api/v1/external/units?limit=1000");
       if (!json?.success) {
         return NextResponse.json(
           { success: false, error: json?.error || "PFM API error" },
@@ -285,6 +327,13 @@ export async function GET(req: NextRequest) {
 
   // ── Mode 3: ดึงรายละเอียดหน่วย + กำลังพลในหน่วย (Unit Personnel) ───────────
   if (unitId) {
+    if (!UNIT_ID_PATTERN.test(unitId)) {
+      return NextResponse.json(
+        { success: false, error: "รหัสหน่วย (unitId) ไม่ถูกต้อง" },
+        { status: 400 }
+      );
+    }
+
     try {
       let unitData: any = null;
       const now = Date.now();
@@ -301,7 +350,7 @@ export async function GET(req: NextRequest) {
         }
 
         unitData = json.data;
-        unitDetailsCache.set(unitId, { timestamp: now, data: unitData });
+        setUnitDetailsCache(unitId, unitData, now);
       }
 
       let personnelList: any[] = unitData.personnel ?? [];

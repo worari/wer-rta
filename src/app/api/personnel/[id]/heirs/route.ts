@@ -5,6 +5,10 @@ import { Role } from "@/core/domain/value-objects/enums";
 import { authorizeRoles } from "@/infrastructure/auth/rbac-guard";
 import { HeirValidation } from "@/core/validation/HeirValidation";
 import { HeirFormState } from "@/core/validation/HeirValidation";
+import {
+  extractHeirIntentDocuments,
+  mergeHeirIntentDocuments,
+} from "@/core/domain/entities/HeirIntentDocument";
 
 export async function GET(
   req: NextRequest,
@@ -28,6 +32,7 @@ export async function GET(
         militaryId: personnel.militaryId,
         personnelName: `${personnel.rankAbbr} ${personnel.firstName} ${personnel.lastName}`,
         heirs: personnel.heirs,
+        intentDocuments: extractHeirIntentDocuments(personnel.documentAttachmentJson),
         familySnapshot: {
           spouse: personnel.spouse,
           children: personnel.children,
@@ -107,12 +112,25 @@ export async function PUT(
           })),
         });
       }
+
+      if (Array.isArray(body.intentDocuments)) {
+        const mergedDocsJson = mergeHeirIntentDocuments(
+          existing.documentAttachmentJson,
+          body.intentDocuments
+        );
+        await tx.militaryPersonnel.update({
+          where: { id },
+          data: { documentAttachmentJson: mergedDocsJson },
+        });
+      }
     });
 
     const updated = await prisma.militaryPersonnel.findUnique({
       where: { id },
       include: { heirs: true },
     });
+
+    const savedIntentDocs = extractHeirIntentDocuments(updated!.documentAttachmentJson);
 
     await AuditLogger.log({
       action: "UPDATE",
@@ -121,6 +139,7 @@ export async function PUT(
       details: {
         heirsCount: body.heirs.length,
         totalPercentage: body.heirs.reduce((sum: number, h: any) => sum + (Number(h.allocationPercentage) || 0), 0),
+        intentDocumentsCount: savedIntentDocs.length,
       },
       user: auth.user,
       req,
@@ -133,6 +152,7 @@ export async function PUT(
         militaryId: updated!.militaryId,
         personnelName: `${updated!.rankAbbr} ${updated!.firstName} ${updated!.lastName}`,
         heirs: updated!.heirs,
+        intentDocuments: savedIntentDocs,
       },
     });
   } catch (error: any) {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useId } from "react";
 import { Input } from "@/presentation/components/ui/input";
 import { Label } from "@/presentation/components/ui/label";
 import { Calendar } from "lucide-react";
@@ -27,7 +27,7 @@ const THAI_MONTHS = [
     "ธ.ค.",
 ];
 
-const THAI_BE_YEARS = Array.from({ length: 101 }, (_, index) => 2500 + index);
+const THAI_BE_YEARS = Array.from({ length: 171 }, (_, index) => 2440 + index);
 
 interface ThaiBuddhistDatePickerProps {
     id?: string;
@@ -58,7 +58,8 @@ export function ThaiBuddhistDatePicker({
     disabled,
     required,
 }: ThaiBuddhistDatePickerProps) {
-    const inputId = id || `thai-date-${Math.random().toString(36).slice(2, 9)}`;
+    const generatedId = useId();
+    const inputId = id || `thai-date-${generatedId}`;
     const [textValue, setTextValue] = useState("");
     const [error, setError] = useState<string | null>(null);
     const [calendarOpen, setCalendarOpen] = useState(false);
@@ -94,6 +95,17 @@ export function ThaiBuddhistDatePicker({
         return () => document.removeEventListener("mousedown", handleOutsideClick);
     }, []);
 
+    const isValidThaiCalendarDate = (day: number, month: number, yearBE: number): boolean => {
+        const yearCE = yearBE - 543;
+        const d = new Date(yearCE, month - 1, day);
+        return (
+            !Number.isNaN(d.getTime()) &&
+            d.getFullYear() === yearCE &&
+            d.getMonth() === month - 1 &&
+            d.getDate() === day
+        );
+    };
+
     const parseThaiDateText = (text: string): ThaiDateParts | null => {
         const clean = text.trim();
         if (!clean) return null;
@@ -112,14 +124,15 @@ export function ThaiBuddhistDatePicker({
                 month < 1 ||
                 month > 12 ||
                 yearBE < 2300 ||
-                yearBE > 2600
+                yearBE > 2610 ||
+                !isValidThaiCalendarDate(day, month, yearBE)
             ) {
                 return null;
             }
             return { day, month, yearBE };
         }
 
-        const thaiMonthRegex = `(ม\.ค\.|ก\.พ\.|มี\.ค\.|เม\.ย\.|พ\.ค\.|มิ\.ย\.|ก\.ค\.|ส\.ค\.|ก\.ย\.|ต\.ค\.|พ\.ย\.|ธ\.ค\.)`;
+        const thaiMonthRegex = `(ม\\.ค\\.|ก\\.พ\\.|มี\\.ค\\.|เม\\.ย\\.|พ\\.ค\\.|มิ\\.ย\\.|ก\\.ค\\.|ส\\.ค\\.|ก\\.ย\\.|ต\\.ค\\.|พ\\.ย\\.|ธ\\.ค\\.)`;
         const thaiMatch = clean.match(new RegExp(`^(\\d{1,2})\\s+${thaiMonthRegex}\\s+(\\d{4})$`));
         if (!thaiMatch) return null;
 
@@ -134,7 +147,8 @@ export function ThaiBuddhistDatePicker({
             day < 1 ||
             day > 31 ||
             yearBE < 2300 ||
-            yearBE > 2600
+            yearBE > 2610 ||
+            !isValidThaiCalendarDate(day, month, yearBE)
         ) {
             return null;
         }

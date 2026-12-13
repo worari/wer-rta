@@ -52,14 +52,37 @@ export function NotificationBell() {
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const soundEnabledRef = useRef<boolean>(true);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const prevCountRef = useRef<number>(0);
   const panelRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    return () => {
+      if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
+        audioCtxRef.current.close().catch(() => {});
+      }
+      audioCtxRef.current = null;
+    };
+  }, []);
+
   // Play subtle chime when new unread notification arrives
   const playAlertSound = () => {
-    if (!soundEnabled) return;
+    if (!soundEnabledRef.current) return;
     try {
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const AudioCtxCtor = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtxCtor) return;
+      if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+        audioCtxRef.current = new AudioCtxCtor();
+      }
+      const audioCtx = audioCtxRef.current;
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.type = "sine";
@@ -76,10 +99,10 @@ export function NotificationBell() {
     }
   };
 
-  const fetchNotifications = async (quiet = false) => {
+  const fetchNotifications = async (quiet = false, signal?: AbortSignal) => {
     if (!quiet) setLoading(true);
     try {
-      const res = await fetch("/api/notifications?limit=25");
+      const res = await fetch("/api/notifications?limit=25", { signal });
       if (res.ok) {
         const json = await res.json();
         if (json.success) {
@@ -92,8 +115,10 @@ export function NotificationBell() {
           setUnreadCount(newUnread);
         }
       }
-    } catch (err) {
-      console.warn("Error fetching notifications:", err);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        console.warn("Error fetching notifications:", err);
+      }
     } finally {
       if (!quiet) setLoading(false);
     }
@@ -101,12 +126,16 @@ export function NotificationBell() {
 
   // Poll notifications periodically
   useEffect(() => {
-    fetchNotifications(true);
+    const controller = new AbortController();
+    fetchNotifications(true, controller.signal);
     const interval = setInterval(() => {
-      fetchNotifications(true);
+      fetchNotifications(true, controller.signal);
     }, 20000); // every 20 seconds
 
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      controller.abort();
+    };
   }, []);
 
   // Close panel on outside click
@@ -169,12 +198,12 @@ export function NotificationBell() {
           setOpen(!open);
           if (!open) fetchNotifications(true);
         }}
-        className="relative h-9 w-9 rounded-full text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+        className="relative h-9 w-9 rounded-full text-white/90 hover:text-white hover:bg-white/15 transition-colors"
         aria-label="การแจ้งเตือน"
       >
         <Bell className="h-4 w-4" />
         {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white shadow-sm ring-2 ring-white dark:ring-slate-900 animate-pulse">
+          <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow-sm ring-2 ring-[#154c79] animate-pulse">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
@@ -182,19 +211,19 @@ export function NotificationBell() {
 
       {/* Notifications Popover Dropdown */}
       {open && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-800 z-50 overflow-hidden flex flex-col max-h-[520px] animate-in fade-in-0 zoom-in-95 duration-150">
+        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white shadow-2xl border border-slate-200 text-slate-900 z-50 overflow-hidden flex flex-col max-h-[520px] animate-in fade-in-0 zoom-in-95 duration-150">
           {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50/90">
             <div className="flex items-center gap-2">
-              <div className="p-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-400">
+              <div className="p-1.5 rounded-lg bg-teal-50 text-[#0f4c5c] border border-teal-200/70">
                 <Bell className="h-4 w-4" />
               </div>
               <div>
-                <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100">
+                <span className="font-bold text-xs sm:text-sm text-slate-900">
                   การแจ้งเตือนเหตุการณ์
                 </span>
                 {unreadCount > 0 && (
-                  <Badge variant="destructive" className="ml-2 text-[10px] py-0 px-1.5 h-4 bg-rose-600 text-white">
+                  <Badge variant="destructive" className="ml-2 text-[10px] py-0 px-1.5 h-4 bg-rose-600 text-white border-0">
                     ใหม่ {unreadCount}
                   </Badge>
                 )}
@@ -206,16 +235,16 @@ export function NotificationBell() {
                 type="button"
                 onClick={() => setSoundEnabled(!soundEnabled)}
                 title={soundEnabled ? "ปิดเสียงแจ้งเตือน" : "เปิดเสียงแจ้งเตือน"}
-                className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800 transition"
+                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition"
               >
-                {soundEnabled ? <Volume2 className="h-3.5 w-3.5 text-emerald-600" /> : <VolumeX className="h-3.5 w-3.5" />}
+                {soundEnabled ? <Volume2 className="h-3.5 w-3.5 text-[#0f4c5c]" /> : <VolumeX className="h-3.5 w-3.5" />}
               </button>
 
               {unreadCount > 0 && (
                 <button
                   type="button"
                   onClick={handleMarkAllAsRead}
-                  className="flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:underline px-1.5 py-0.5"
+                  className="flex items-center gap-1 text-[11px] font-medium text-[#0f4c5c] hover:text-[#1e3a8a] hover:underline px-1.5 py-0.5"
                 >
                   <CheckCheck className="h-3 w-3" />
                   อ่านทั้งหมด
@@ -288,7 +317,7 @@ export function NotificationBell() {
                         <span className="text-[10px] text-muted-foreground font-mono">
                           {timeAgoThai(item.createdAt)}
                         </span>
-                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium group-hover:underline flex items-center gap-0.5">
+                        <span className="text-[10px] text-[#0f4c5c] font-semibold group-hover:underline flex items-center gap-0.5">
                           ดูรายละเอียด <ChevronRight className="h-3 w-3 inline" />
                         </span>
                       </div>
@@ -300,11 +329,11 @@ export function NotificationBell() {
           </div>
 
           {/* Footer */}
-          <div className="p-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 text-center">
+          <div className="p-2 border-t border-slate-100 bg-slate-50/80 text-center">
             <Link
               href="/loss-reports"
               onClick={() => setOpen(false)}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition py-1"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0f4c5c] hover:text-[#1e3a8a] transition py-1"
             >
               <span>ดูบันทึกรายงานการสูญเสียทั้งหมด (กพ.๓ - กพ.๔)</span>
               <ExternalLink className="h-3 w-3" />

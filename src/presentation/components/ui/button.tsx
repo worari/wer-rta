@@ -9,16 +9,17 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-[#1877F2] text-white hover:bg-[#166fe5] shadow-xs border border-[#1877F2]",
+          "bg-[#0f4c5c] text-white hover:bg-[#0c3d4a] shadow-xs border border-[#0f4c5c]",
         destructive:
-          "bg-red-600 text-white hover:bg-red-700 shadow-xs border border-red-600",
+          "bg-rose-600 text-white hover:bg-rose-700 shadow-xs border border-rose-600",
         outline:
-          "border border-[#2e446b] bg-[#162136] text-slate-100 hover:bg-[#1f2f4d] hover:text-white",
+          "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-400 shadow-2xs",
         secondary:
-          "border border-[#283b5c] bg-[#1f2e4a] text-slate-100 hover:bg-[#273a5e]",
-        ghost: "hover:bg-[#1f2e4a] hover:text-white text-slate-200 border border-transparent",
-        link: "text-blue-400 underline-offset-4 hover:underline border border-transparent",
-        navy: "bg-[#1e3a8a] text-white hover:bg-[#1d4ed8] shadow-xs border border-blue-700",
+          "border border-slate-200 bg-slate-100 text-slate-800 hover:bg-slate-200/80 hover:text-slate-900",
+        ghost:
+          "hover:bg-slate-100 hover:text-slate-900 text-slate-700 border border-transparent",
+        link: "text-[#0f4c5c] hover:text-[#1e3a8a] underline-offset-4 hover:underline border border-transparent",
+        navy: "bg-[#1e3a8a] text-white hover:bg-[#172e6e] shadow-xs border border-[#1e3a8a]",
         gold: "bg-amber-600 text-white font-medium hover:bg-amber-700 shadow-xs border border-amber-600",
       },
       size: {

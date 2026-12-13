@@ -5,6 +5,14 @@ import { storeManager } from "./StoreManager";
 import { prisma } from "../prisma";
 
 export class PrismaBenefitTrackingRepository implements IBenefitTrackingRepository {
+    private mapDomainCategoryToPrisma(category: string): string {
+        const mapping: Record<string, string> = {
+            EMERGENCY_GRANT: "EMERGENCY_HARDSHIP",
+            STATE_WELFARE_TOPUP: "STATE_WELFARE",
+        };
+        return mapping[category] || category;
+    }
+
     private toEntity(dbItem: any): BenefitTrackingEntity {
         return {
             id: dbItem.id,
@@ -56,7 +64,7 @@ export class PrismaBenefitTrackingRepository implements IBenefitTrackingReposito
                 where: { id },
                 include: { citizen: true, program: true, application: true, estimate: true, createdByUser: true, updatedByUser: true },
             });
-            if (dbItem) return this.toEntity(dbItem);
+            return dbItem ? this.toEntity(dbItem) : null;
         } catch {
             // fallback
         }
@@ -70,7 +78,7 @@ export class PrismaBenefitTrackingRepository implements IBenefitTrackingReposito
                 where: { trackingNumber },
                 include: { citizen: true, program: true, application: true, estimate: true },
             });
-            if (dbItem) return this.toEntity(dbItem);
+            return dbItem ? this.toEntity(dbItem) : null;
         } catch {
             // fallback
         }
@@ -85,7 +93,7 @@ export class PrismaBenefitTrackingRepository implements IBenefitTrackingReposito
                 include: { citizen: true, program: true, application: true, estimate: true },
                 orderBy: { submissionDate: "desc" },
             });
-            if (items.length > 0) return items.map((i: any) => this.toEntity(i));
+            return items.map((i: any) => this.toEntity(i));
         } catch {
             // fallback
         }
@@ -99,7 +107,7 @@ export class PrismaBenefitTrackingRepository implements IBenefitTrackingReposito
                 include: { citizen: true, program: true, application: true, estimate: true },
                 orderBy: { submissionDate: "desc" },
             });
-            if (items.length > 0) return items.map((i: any) => this.toEntity(i));
+            return items.map((i: any) => this.toEntity(i));
         } catch {
             // fallback
         }
@@ -113,7 +121,7 @@ export class PrismaBenefitTrackingRepository implements IBenefitTrackingReposito
                 include: { citizen: true, program: true, application: true, estimate: true },
                 orderBy: { submissionDate: "desc" },
             });
-            if (items.length > 0) return items.map((i: any) => this.toEntity(i));
+            return items.map((i: any) => this.toEntity(i));
         } catch {
             // fallback
         }
@@ -156,9 +164,7 @@ export class PrismaBenefitTrackingRepository implements IBenefitTrackingReposito
                 }),
                 prisma.benefitTracking.count({ where }),
             ]);
-            if (items.length > 0) {
-                return { trackings: items.map((i: any) => this.toEntity(i)), total };
-            }
+            return { trackings: items.map((i: any) => this.toEntity(i)), total };
         } catch {
             // fallback
         }
@@ -232,7 +238,7 @@ export class PrismaBenefitTrackingRepository implements IBenefitTrackingReposito
                         citizenId: newItem.citizenId,
                         programId: newItem.programId,
                         benefitName: newItem.benefitName,
-                        benefitCategory: newItem.benefitCategory as any,
+                        benefitCategory: this.mapDomainCategoryToPrisma(String(newItem.benefitCategory)) as any,
                         requestedAmount: newItem.requestedAmount,
                         approvedAmount: newItem.approvedAmount,
                         disbursedAmount: newItem.disbursedAmount,

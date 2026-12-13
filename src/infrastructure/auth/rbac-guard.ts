@@ -12,24 +12,28 @@ export interface AuthenticatedUser {
 }
 
 export async function getAuthenticatedUser(req?: NextRequest): Promise<AuthenticatedUser | null> {
-  // Check header or getServerSession
+  // Check getServerSession first
   try {
     const session = await getServerSession(authOptions);
     if (session?.user) {
       const u = session.user as any;
       return {
         id: u.id || "usr-001",
-        name: u.name || "Administrator",
-        email: u.email || "admin@dop.go.th",
-        role: (u.role as Role) || Role.SUPERADMIN,
+        name: u.name || "User",
+        email: u.email || "",
+        role: (u.role as Role) || Role.READONLY,
       };
     }
   } catch {
     // Ignore when called outside active request context (e.g. tests or build)
   }
 
-  // Fallback check for simulated auth in dev/preview
-  if (req) {
+  const isProd = process.env.NODE_ENV === "production";
+  const isTest = process.env.NODE_ENV === "test";
+  const allowDevBypass = !isProd && process.env.ALLOW_DEV_AUTH_BYPASS === "true";
+
+  // Allow x-user-role header only in test mode or explicit dev bypass
+  if (req && (isTest || allowDevBypass)) {
     const authHeaderRole = req.headers.get("x-user-role") as Role;
     if (authHeaderRole && Object.values(Role).includes(authHeaderRole)) {
       return {
@@ -41,13 +45,17 @@ export async function getAuthenticatedUser(req?: NextRequest): Promise<Authentic
     }
   }
 
-  // Default system fallback in development mode
-  return {
-    id: "usr-admin",
-    name: "พลตรี สิทธิชัย ผู้ดูแลระบบสูงสุด",
-    email: "superadmin@mod.go.th",
-    role: Role.SUPERADMIN,
-  };
+  // Default system fallback only when dev auth bypass is explicitly enabled
+  if (allowDevBypass) {
+    return {
+      id: "usr-admin",
+      name: "พลตรี สิทธิชัย ผู้ดูแลระบบสูงสุด",
+      email: "superadmin@mod.go.th",
+      role: Role.SUPERADMIN,
+    };
+  }
+
+  return null;
 }
 
 export async function authorizeRoles(

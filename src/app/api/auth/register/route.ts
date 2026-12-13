@@ -1,15 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Role } from "@prisma/client";
 import { prisma } from "@/infrastructure/database/prisma";
 
 export async function POST(req: NextRequest) {
   try {
 
     const body = await req.json();
-    const { name, email, password, role, phone, department, unit } = body;
+    const { name, email, password, phone, department, unit } = body;
 
     if (!name || !email || !password) {
       return NextResponse.json(
         { success: false, error: "กรุณากรอกข้อมูลสำคัญให้ครบถ้วน (ชื่อ, อีเมล, รหัสผ่าน)" },
+        { status: 400 }
+      );
+    }
+
+    if (typeof password !== "string" || password.length < 8) {
+      return NextResponse.json(
+        { success: false, error: "รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร" },
         { status: 400 }
       );
     }
@@ -36,7 +44,7 @@ export async function POST(req: NextRequest) {
         name: name.trim(),
         email: email.trim().toLowerCase(),
         passwordHash,
-        role: role || "STAFF",
+        role: Role.OFFICER,
         isActive: false, // ต้องรอแอดมินอนุมัติก่อนจึงจะเข้าใช้งานได้
         department: department || "หน่วยงานกำลังพลสายสนาม",
         unit: unit || null,

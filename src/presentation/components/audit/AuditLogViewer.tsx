@@ -141,18 +141,23 @@ export function AuditLogViewer({ logs }: AuditLogViewerProps) {
     return matchesSearch && matchesAction;
   });
 
+  const sanitizeSpreadsheetCell = (value: string | null | undefined): string => {
+    const str = value ?? "-";
+    return /^[=+\-@]/.test(str) ? `'${str}` : str;
+  };
+
   const handleExportCsv = () => {
     const exportData = filteredLogs.map((l, idx) => ({
       ลำดับ: idx + 1,
-      วันเวลา: formatThaiDateTime(l.timestamp),
-      กิจกรรม_Action: l.action,
-      ผู้ปฏิบัติงาน: l.userName || "-",
-      ระดับสิทธิ์_Role: l.role || "-",
-      IP_Address: l.ipAddress || "-",
-      ทรัพยากร_Resource: l.resource,
-      รหัสทรัพยากร_ResourceID: l.resourceId || "-",
-      User_Agent: l.userAgent || "-",
-      รายละเอียด_JSON: l.detailsJson || "-",
+      วันเวลา: sanitizeSpreadsheetCell(formatThaiDateTime(l.timestamp)),
+      กิจกรรม_Action: sanitizeSpreadsheetCell(l.action),
+      ผู้ปฏิบัติงาน: sanitizeSpreadsheetCell(l.userName || "-"),
+      ระดับสิทธิ์_Role: sanitizeSpreadsheetCell(l.role || "-"),
+      IP_Address: sanitizeSpreadsheetCell(l.ipAddress || "-"),
+      ทรัพยากร_Resource: sanitizeSpreadsheetCell(l.resource),
+      รหัสทรัพยากร_ResourceID: sanitizeSpreadsheetCell(l.resourceId || "-"),
+      User_Agent: sanitizeSpreadsheetCell(l.userAgent || "-"),
+      รายละเอียด_JSON: sanitizeSpreadsheetCell(l.detailsJson || "-"),
     }));
 
     const ws = XLSX.utils.json_to_sheet(exportData);

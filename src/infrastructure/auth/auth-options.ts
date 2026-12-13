@@ -9,6 +9,10 @@ const userRepository = new PrismaUserRepository();
 const auditLogRepository = new PrismaAuditLogRepository();
 
 const isProduction = process.env.NODE_ENV === "production";
+const nextAuthSecret = process.env.NEXTAUTH_SECRET;
+if (isProduction && !nextAuthSecret && process.env.NEXT_PHASE !== "phase-production-build") {
+  throw new Error("FATAL: NEXTAUTH_SECRET environment variable must be set in production.");
+}
 const cookiePrefix = isProduction ? "__Secure-" : "";
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "/wer-rta";
 
@@ -139,5 +143,5 @@ async authorize(credentials, req) {
       return session;
     },
   },
-  secret: process.env.NEXTAUTH_SECRET || "sittidop-enterprise-secure-jwt-secret-key-2026",
+  secret: isProduction ? nextAuthSecret : (nextAuthSecret || "sittidop-dev-only-jwt-secret-key-2026"),
 };

@@ -130,7 +130,11 @@ export class MilitaryRuleEngine {
       // Dynamic calculation based on 5 Dimensions:
       const isEnemyAction = context.actionCause === "ENEMY_ACTION" || context.lossType?.includes("KIA") || context.lossType?.includes("COMBAT");
       const isSouthernBorder = context.missionType === "SOUTHERN_BORDER" || context.missionType === "COUNTER_INSURGENCY";
-      const isInjury = context.lossType === "SEVERE_WOUND_WIA" || context.lossType === "MODERATE_INJURY" || context.lossType === "INJURY";
+      const isInjury =
+        context.lossType === "SEVERE_WOUND_WIA" ||
+        context.lossType === "MODERATE_INJURY" ||
+        context.lossType === "MINOR_INJURY" ||
+        context.lossType === "INJURY";
       const isDisability = context.lossType === "TOTAL_PERMANENT_DISABILITY" || context.lossType === "PARTIAL_DISABILITY";
 
       if (isEnemyAction) {
@@ -191,10 +195,16 @@ export class MilitaryRuleEngine {
     // Handle ternary / conditional operators safely
     if (parsed.includes("?") && parsed.includes(":")) {
       try {
-        // Safe ternary evaluation using Function constructor with strict validation
-        const sanitizedTernary = parsed.replace(/[^0-9+\-*/().? :\s]/g, "");
+        // Reject exponentiation DoS (**), identifiers, and quotes
+        if (/\*\*/.test(parsed) || /[a-zA-Z_$"'`\\;]/.test(parsed)) {
+          return context.baseAmount || 0;
+        }
+        const sanitizedTernary = parsed.replace(/[^0-9+\-*/().? :<>!=&|\s]/g, "").trim();
+        if (!sanitizedTernary || /\*\*/.test(sanitizedTernary)) {
+          return context.baseAmount || 0;
+        }
         const condResult = new Function(`return (${sanitizedTernary});`)();
-        return isNaN(condResult) ? 0 : Math.round(condResult);
+        return isNaN(condResult) || !isFinite(condResult) ? 0 : Math.round(condResult);
       } catch {
         return context.baseAmount || 0;
       }
@@ -260,14 +270,17 @@ export class MilitaryRuleEngine {
         }
       }
 
-      // Final validation: ensure expression doesn't contain any suspicious characters
+      // Final validation: reject exponentiation DoS (**) and any suspicious characters
+      if (/\*\*/.test(sanitizedExpr)) {
+        return context.baseAmount || 0;
+      }
       const suspiciousChars = /[<>"'&;`$]/;
       if (suspiciousChars.test(sanitizedExpr)) {
         return context.baseAmount || 0;
       }
 
       const result = new Function(`return (${sanitizedExpr});`)();
-      return isNaN(result) ? 0 : Math.round(result);
+      return isNaN(result) || !isFinite(result) ? 0 : Math.round(result);
     } catch {
       return 0;
     }
@@ -381,9 +394,12 @@ export class MilitaryRuleEngine {
     // 5. Check Loss Type - ENHANCED for Live Estimator filtering
     if (rule.conditions?.allowedLossTypes && rule.conditions.allowedLossTypes.length > 0) {
       if (!rule.conditions.allowedLossTypes.includes("ALL")) {
-        const normLoss = personnel.lossType;
+        const normLoss = personnel.lossType || "";
         const isMatched = rule.conditions.allowedLossTypes.some(
-          (t) => t === normLoss || (normLoss.includes("KIA") && t.includes("DEATH")) || (normLoss.includes("DISABILITY") && t.includes("DISABILITY"))
+          (t) =>
+            t === normLoss ||
+            (normLoss.includes("KIA") && t.includes("DEATH")) ||
+            (t === "DISABILITY" && normLoss.includes("DISABILITY"))
         );
         if (!isMatched) {
           return { isEligible: false, notes: [`ไม่ตรงตามประเภทความสูญเสีย (${personnel.lossType})`] };
@@ -442,8 +458,12 @@ export class MilitaryRuleEngine {
         try {
           const d1 = new Date(personnel.hospitalAdmissionDate);
           const d2 = new Date(personnel.hospitalDischargeDate);
-          const diff = Math.abs(d2.getTime() - d1.getTime());
-          days = Math.max(1, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+          if (!isNaN(d1.getTime()) && !isNaN(d2.getTime()) && d2.getTime() >= d1.getTime()) {
+            const diff = d2.getTime() - d1.getTime();
+            days = Math.max(1, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+          } else {
+            days = 0;
+          }
         } catch {
           days = 0;
         }
@@ -839,7 +859,10 @@ export class MilitaryRuleEngine {
     try {
       const d1 = new Date(personnel.hospitalAdmissionDate);
       const d2 = new Date(personnel.hospitalDischargeDate);
-      const diff = Math.abs(d2.getTime() - d1.getTime());
+      if (isNaN(d1.getTime()) || isNaN(d2.getTime()) || d2.getTime() < d1.getTime()) {
+        return 0;
+      }
+      const diff = d2.getTime() - d1.getTime();
       return Math.max(1, Math.ceil(diff / (1000 * 60 * 60 * 24)));
     } catch {
       return 0;

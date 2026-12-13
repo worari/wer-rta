@@ -66,7 +66,7 @@ describe("Workflow Simulation: Tabs 2 - 4 (Personnel -> Family -> Heirs)", () =>
 
     const req = new NextRequest("http://localhost:3000/api/personnel", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-user-role": "ADMIN" },
       body: JSON.stringify(personnelPayload),
     });
 
@@ -142,7 +142,7 @@ describe("Workflow Simulation: Tabs 2 - 4 (Personnel -> Family -> Heirs)", () =>
 
     const putReq = new NextRequest(`http://localhost:3000/api/personnel/${createdPersonnelId}/family`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-user-role": "ADMIN" },
       body: JSON.stringify(familyPayload),
     });
 
@@ -236,7 +236,7 @@ describe("Workflow Simulation: Tabs 2 - 4 (Personnel -> Family -> Heirs)", () =>
 
     const putReq = new NextRequest(`http://localhost:3000/api/personnel/${createdPersonnelId}/heirs`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-user-role": "ADMIN" },
       body: JSON.stringify(heirsPayload),
     });
 
@@ -264,6 +264,7 @@ describe("Workflow Simulation: Tabs 2 - 4 (Personnel -> Family -> Heirs)", () =>
   it("Should cascade delete personnel, spouse, children, and heirs cleanly", async () => {
     const delReq = new NextRequest(`http://localhost:3000/api/personnel/${createdPersonnelId}`, {
       method: "DELETE",
+      headers: { "x-user-role": "ADMIN" },
     });
     const delRes = await deletePersonnel(delReq, { params: Promise.resolve({ id: createdPersonnelId }) });
     const delJson = await delRes.json();

@@ -369,7 +369,7 @@ export class BenefitTrackingService {
         if (data.recipientName !== undefined) updates.recipientName = data.recipientName;
         if (data.notes !== undefined) updates.notes = data.notes;
         if (data.officerNotes !== undefined) updates.officerNotes = data.officerNotes;
-        if (data.expectedReceiveDate !== undefined) updates.expectedReceiveDate = new Date(data.expectedReceiveDate);
+        if (data.expectedReceiveDate !== undefined) updates.expectedReceiveDate = data.expectedReceiveDate ? new Date(data.expectedReceiveDate) : null;
 
         const updated = await this.trackingRepo.updateStatus(data.trackingId, data.status, updates);
 

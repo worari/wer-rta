@@ -6,6 +6,7 @@ import { Button } from "@/presentation/components/ui/button";
 import { Badge } from "@/presentation/components/ui/badge";
 import { Input } from "@/presentation/components/ui/input";
 import { Progress } from "@/presentation/components/ui/progress";
+import { withBasePath } from "@/presentation/lib/utils";
 import {
   Table,
   TableHeader,
@@ -191,7 +192,7 @@ export function ExcelImportWizard() {
           </p>
         </div>
 
-        <a href="/api/import/excel?action=template" download="rta_personnel_import_template.xlsx">
+        <a href={withBasePath("/api/import/excel?action=template")} download="rta_personnel_import_template.xlsx">
           <Button variant="outline" size="sm" className="text-xs gap-1.5 shadow-xs">
             <Download className="h-4 w-4 text-emerald-600" />
             ดาวน์โหลดไฟล์แม่แบบ Excel Template (ทบ.)

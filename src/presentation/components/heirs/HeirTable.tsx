@@ -57,6 +57,12 @@ import {
 import Link from "next/link";
 import { HeirValidation } from "@/core/validation/HeirValidation";
 import { FamilyValidation } from "@/core/validation/FamilyValidation";
+import { HeirIntentDocumentsSection } from "./HeirIntentDocumentsSection";
+import { PersonnelSearchAutocomplete } from "@/presentation/components/ui/PersonnelSearchAutocomplete";
+import {
+  HeirIntentAttachment,
+  HEIR_INTENT_DOC_DEFINITIONS,
+} from "@/core/domain/entities/HeirIntentDocument";
 
 export interface HeirFormState {
   nationalId: string;
@@ -182,6 +188,10 @@ export function HeirTable() {
 
   // Heirs Form State
   const [heirsList, setHeirsList] = useState<HeirFormState[]>([]);
+  // 7 หนังสือแสดงเจตนา (Heir Intent Documents)
+  const [intentDocuments, setIntentDocuments] = useState<HeirIntentAttachment[]>([]);
+  // Modal Active Tab: "heirs" | "documents"
+  const [modalTab, setModalTab] = useState<"heirs" | "documents">("heirs");
 
   const fetchPersonnel = async () => {
     try {
@@ -305,6 +315,7 @@ export function HeirTable() {
     setPersonnelSearchTerm(`${p.rankAbbr} ${p.firstName} ${p.lastName}`);
     setErrorMessage("");
     setSaveSuccess(false);
+    setIntentDocuments(Array.isArray(p.intentDocuments) ? p.intentDocuments : []);
 
     if (p.heirs && p.heirs.length > 0) {
       const mapped = p.heirs.map((h) => {
@@ -366,7 +377,7 @@ export function HeirTable() {
           allocationPercentage: Number(h.allocationPercentage || 0),
           isDesignatedSuccessor: false,
           documentsVerified: true,
-          isBloodRelative: ["FATHER","MOTHER","SIBLING_ELDER_BROTHER","SIBLING_YOUNGER_BROTHER","SIBLING_ELDER_SISTER","SIBLING_YOUNGER_SISTER"].includes(h.relationship || ""),
+          isBloodRelative: ["FATHER", "MOTHER", "SIBLING_ELDER_BROTHER", "SIBLING_YOUNGER_BROTHER", "SIBLING_ELDER_SISTER", "SIBLING_YOUNGER_SISTER"].includes(h.relationship || ""),
           familyConnection: h.relationship || "",
         };
       });
@@ -788,6 +799,7 @@ export function HeirTable() {
             documentsVerified: h.documentsVerified,
           };
         }),
+        intentDocuments,
       };
 
       const res = await fetch(`/api/personnel/${selectedPersonnelId}/heirs`, {
@@ -1248,16 +1260,15 @@ export function HeirTable() {
                           <span className="font-bold text-xs text-slate-800 dark:text-slate-200">
                             ทายาทผู้มีสิทธิรับเงิน ({heirs.length} คน)
                           </span>
-                          <span className={`text-[11px] font-bold font-mono px-2 py-0.5 rounded-full ${
-                            isAllocComplete ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                          }`}>
+                          <span className={`text-[11px] font-bold font-mono px-2 py-0.5 rounded-full ${isAllocComplete ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                            }`}>
                             สัดส่วนรวม: {totalAlloc.toFixed(2)}% / 100.00%
                           </span>
                         </div>
 
                         {!isAllocComplete && heirs.length > 0 && (
                           <span className="text-[10px] text-amber-600 dark:text-amber-400">
-                            * ยังไม่ครบ 100% (ขาด { (100 - totalAlloc).toFixed(2) }%)
+                            * ยังไม่ครบ 100% (ขาด {(100 - totalAlloc).toFixed(2)}%)
                           </span>
                         )}
                       </div>
@@ -1366,6 +1377,86 @@ export function HeirTable() {
                       )}
                     </div>
                   </div>
+
+                  {/* ── แถบสถานะเอกสารหนังสือแสดงเจตนา 7 รายการ ── */}
+                  {(() => {
+                    const totalDocs = HEIR_INTENT_DOC_DEFINITIONS.length;
+                    const attachedCount = HEIR_INTENT_DOC_DEFINITIONS.filter((def) =>
+                      p.intentDocuments?.some((d) => d.intentDocType === def.type)
+                    ).length;
+                    const missingCount = totalDocs - attachedCount;
+
+                    return (
+                      <div
+                        className={`border-t px-4 py-2.5 space-y-2 text-[11px] ${
+                          missingCount === 0
+                            ? "border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20"
+                            : "border-rose-200/80 dark:border-rose-900/50 bg-rose-50/25 dark:bg-rose-950/15"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 font-bold text-slate-800 dark:text-slate-100">
+                              <FileText className="h-3.5 w-3.5 text-indigo-500" />
+                              เอกสารหนังสือแสดงเจตนา:
+                            </span>
+                            <Badge className="bg-emerald-600 text-white text-[10px] px-2 py-0.5 font-semibold">
+                              ✓ แนบแล้ว {attachedCount} รายการ
+                            </Badge>
+                            {missingCount > 0 ? (
+                              <Badge className="bg-rose-600 text-white text-[10px] px-2 py-0.5 font-semibold">
+                                ✕ ยังไม่แนบ {missingCount} รายการ
+                              </Badge>
+                            ) : (
+                              <Badge className="bg-emerald-700 text-white text-[10px] px-2 py-0.5 font-semibold">
+                                ครบถ้วนทุกฉบับ ({totalDocs}/{totalDocs})
+                              </Badge>
+                            )}
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setModalTab("documents");
+                              openHeirModalForPersonnel(p);
+                            }}
+                            className={`h-6 px-2.5 text-[10px] font-semibold ${
+                              missingCount > 0
+                                ? "border-rose-400 text-rose-700 hover:bg-rose-100 dark:border-rose-700 dark:text-rose-300 dark:hover:bg-rose-950/60"
+                                : "border-emerald-400 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-950/60"
+                            }`}
+                          >
+                            {missingCount > 0 ? "แนบเอกสารที่ขาด" : "ดูเอกสารแนบ"}
+                          </Button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {HEIR_INTENT_DOC_DEFINITIONS.map((def) => {
+                            const hasDoc = p.intentDocuments?.some((d) => d.intentDocType === def.type);
+                            return (
+                              <button
+                                key={def.type}
+                                type="button"
+                                onClick={() => {
+                                  setModalTab("documents");
+                                  openHeirModalForPersonnel(p);
+                                }}
+                                title={`${def.title} (${hasDoc ? "แนบแล้ว" : "ยังไม่แนบ — คลิกเพื่อแนบเอกสาร"})`}
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                                  hasDoc
+                                    ? "bg-emerald-600 text-white border-emerald-500 hover:bg-emerald-700"
+                                    : "bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-600/80 dark:hover:bg-rose-900/60"
+                                }`}
+                              >
+                                <span>{hasDoc ? "✓" : "✕"}</span>
+                                <span>{def.order}. {def.shortTitle}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </Card>
               );
             })}
@@ -1478,6 +1569,61 @@ export function HeirTable() {
                       </Button>
                     </Link>
                   </div>
+
+                  {/* ── สรุปสถานะหนังสือแสดงเจตนา (Grid Card) ── */}
+                  {(() => {
+                    const totalDocs = HEIR_INTENT_DOC_DEFINITIONS.length;
+                    const attachedCount = HEIR_INTENT_DOC_DEFINITIONS.filter((def) =>
+                      p.intentDocuments?.some((d) => d.intentDocType === def.type)
+                    ).length;
+                    const missingCount = totalDocs - attachedCount;
+
+                    return (
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                        <div className="flex items-center justify-between gap-1 text-[10px]">
+                          <div className="flex items-center gap-1 flex-wrap">
+                            <span className="font-semibold text-slate-700 dark:text-slate-300">หนังสือแสดงเจตนา:</span>
+                            <Badge className="bg-emerald-600 text-white text-[9px] px-1.5 py-0">
+                              ✓ แนบแล้ว {attachedCount}
+                            </Badge>
+                            {missingCount > 0 && (
+                              <Badge className="bg-rose-600 text-white text-[9px] px-1.5 py-0">
+                                ✕ ยังไม่แนบ {missingCount}
+                              </Badge>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setModalTab("documents");
+                              openHeirModalForPersonnel(p);
+                            }}
+                            className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                          >
+                            แนบเอกสาร
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {HEIR_INTENT_DOC_DEFINITIONS.map((def) => {
+                            const hasDoc = p.intentDocuments?.some((d) => d.intentDocType === def.type);
+                            return (
+                              <span
+                                key={def.type}
+                                title={def.title}
+                                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0 text-[9px] font-semibold border ${
+                                  hasDoc
+                                    ? "bg-emerald-600 text-white border-emerald-500"
+                                    : "bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-700"
+                                }`}
+                              >
+                                {hasDoc ? "✓" : "✕"} {def.order}. {def.shortTitle}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </Card>
               );
             })}
@@ -1577,355 +1723,246 @@ export function HeirTable() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-5 py-2 text-xs">
-            {/* Section 1: Personnel Search / Select */}
-            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40 space-y-3">
-              <Label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                <Shield className="h-4 w-4 text-emerald-600" />
-                1. เลือกกำลังพลที่ต้องการบันทึกข้อมูลทายาท
-              </Label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <span className="text-[11px] text-muted-foreground">ค้นหากำลังพล (ชื่อ / เลขทหาร):</span>
-                  <Input
-                    placeholder="พิมพ์ชื่อ หรือ เลขประจำตัวทหาร..."
-                    value={personnelSearchTerm}
-                    onChange={(e) => setPersonnelSearchTerm(e.target.value)}
-                    className="h-8 text-xs"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[11px] text-muted-foreground">เลือกจากรายชื่อที่พบ:</span>
-                  <select
-                    value={selectedPersonnelId}
-                    onChange={(e) => {
-                      const p = personnelList.find((item) => item.id === e.target.value);
-                      if (p) openHeirModalForPersonnel(p);
-                    }}
-                    className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                  >
-                    <option value="">-- เลือกกำลังพล --</option>
-                    {searchResultsPersonnel.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.rankAbbr} {p.firstName} {p.lastName} ({p.militaryId}) - {p.normalUnit}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {selectedPersonnelRecord && (
-                <div className="p-2.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                  <div>
-                    <span className="font-bold text-slate-900 dark:text-slate-100">
-                      {selectedPersonnelRecord.rankAbbr} {selectedPersonnelRecord.firstName} {selectedPersonnelRecord.lastName}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground ml-2">
-                      สังกัด: {selectedPersonnelRecord.normalUnit}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => autoPopulateFromFamily(selectedPersonnelRecord)}
-                      className="h-7 text-[11px] gap-1 border-purple-300 text-purple-700 hover:bg-purple-50"
-                      title="ดึงข้อมูลคู่สมรสและบุตรจาก Tab 3 มาเป็นทายาท"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-purple-600" />
-                      ดึงข้อมูลอัตโนมัติจากครอบครัว
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Section 2: Allocation Overview Meter & Presets */}
-            <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/40 dark:border-blue-900 dark:bg-blue-950/20 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <div>
-                  <Label className="text-xs font-bold text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
-                    <Percent className="h-4 w-4 text-blue-600" />
-                    2. การควบคุมสัดส่วนร้อยละ (%) ของทายาททั้งหมด
-                  </Label>
-                  <p className="text-[10px] text-muted-foreground">
-                    ยอดรวมสัดส่วนของทายาททุกคนต้องเท่ากับ 100% ตามระเบียบราชการ
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
+          <div className="space-y-4 py-2 text-xs">
+            {/* Section 1: Unified Personnel Search Autocomplete */}
+            <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <Shield className="h-4 w-4 text-emerald-600" />
+                  เลือกกำลังพล
+                </Label>
+                {selectedPersonnelRecord && (
                   <Button
+                    type="button"
                     size="sm"
                     variant="outline"
-                    onClick={applyStandardAllocationPreset}
-                    className="h-7 text-[11px] border-blue-300 text-blue-700 hover:bg-blue-100"
+                    onClick={() => autoPopulateFromFamily(selectedPersonnelRecord)}
+                    className="h-7 text-[11px] gap-1 border-purple-300 text-purple-700 hover:bg-purple-50 dark:border-purple-800 dark:text-purple-300"
+                    title="ดึงข้อมูลคู่สมรสและบุตรจากข้อมูลครอบครัวมาเป็นทายาท"
                   >
-                    Preset มาตรฐาน (คู่สมรส 50%, บุตร 25%, บิดามารดา 25%)
+                    <Sparkles className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
+                    ดึงอัตโนมัติจากครอบครัว
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={applyEqualSplitPreset}
-                    className="h-7 text-[11px] border-slate-300 text-slate-700 hover:bg-slate-100"
-                  >
-                    แบ่งเท่ากัน
-                  </Button>
-                </div>
-              </div>
-
-              {/* Meter bar */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-semibold">
-                  <span>ผลรวมสัดส่วนปัจจุบัน:</span>
-                  <span className={`text-sm font-extrabold ${Math.abs(totalPercentage - 100) < 0.01 ? "text-emerald-600" : "text-amber-600"}`}>
-                    {totalPercentage.toFixed(2)}% / 100.00%
-                  </span>
-                </div>
-                <div className="h-2.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-300 ${Math.abs(totalPercentage - 100) < 0.01 ? "bg-emerald-500" : totalPercentage > 100 ? "bg-rose-500" : "bg-blue-500"}`}
-                    style={{ width: `${Math.min(100, totalPercentage)}%` }}
-                  />
-                </div>
-                {Math.abs(totalPercentage - 100) >= 0.01 && (
-                  <p className="text-[11px] text-amber-700 dark:text-amber-400">
-                    * กรุณาปรับสัดส่วนให้ครบ 100.00% (ปัจจุบัน {totalPercentage > 100 ? `เกินอยู่ ${(totalPercentage - 100).toFixed(2)}%` : `ขาดอยู่ ${(100 - totalPercentage).toFixed(2)}%`})
-                  </p>
                 )}
               </div>
+
+              <PersonnelSearchAutocomplete
+                personnelList={personnelList}
+                selectedId={selectedPersonnelId}
+                onSelect={(p) => openHeirModalForPersonnel(p)}
+                onClear={() => setSelectedPersonnelId("")}
+                placeholder="พิมพ์ค้นหา ชื่อ, นามสกุล, ยศ, เลขประจำตัวทหาร, หรือสังกัด..."
+              />
             </div>
 
-            {/* Section 3: Heirs List */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                  3. รายชื่อทายาทผู้มีสิทธิรับเงินบำเหน็จตกทอด ({heirsList.length} คน)
-                </Label>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleAddHeir}
-                  className="h-7 text-xs gap-1 border-blue-300 text-blue-700 hover:bg-blue-50"
+            {/* Clean 2-Tab Switcher inside Modal */}
+            <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+              <button
+                type="button"
+                onClick={() => setModalTab("heirs")}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${modalTab === "heirs"
+                    ? "bg-[#1877F2] text-white shadow-sm"
+                    : "bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
+                  }`}
+              >
+                <Users2 className="h-3.5 w-3.5" />
+                <span>ทายาท &amp; สัดส่วน ({heirsList.length} คน)</span>
+                <Badge
+                  className={`text-[10px] px-1.5 py-0 ${Math.abs(totalPercentage - 100) < 0.01
+                      ? "bg-emerald-500 text-white"
+                      : "bg-amber-500 text-white"
+                    }`}
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  เพิ่มทายาท
-                </Button>
-              </div>
+                  {totalPercentage.toFixed(0)}%
+                </Badge>
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalTab("documents")}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${modalTab === "documents"
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
+                  }`}
+              >
+                <FileText className="h-3.5 w-3.5" />
+                <span>แนบหนังสือแสดงเจตนา</span>
+                <Badge
+                  className={`text-[10px] px-1.5 py-0 ${intentDocuments.length === HEIR_INTENT_DOC_DEFINITIONS.length
+                      ? "bg-emerald-500 text-white"
+                      : "bg-slate-700 text-white"
+                    }`}
+                >
+                  {intentDocuments.length}/{HEIR_INTENT_DOC_DEFINITIONS.length}
+                </Badge>
+              </button>
+            </div>
 
-              {heirsList.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground border rounded-xl p-4 space-y-2">
-                  <p className="text-xs">ยังไม่มีข้อมูลทายาทสำหรับกำลังพลนายนี้</p>
-                  <Button size="sm" variant="outline" onClick={handleAddHeir} className="text-xs gap-1">
-                    <Plus className="h-3.5 w-3.5" />
-                    กดเพิ่มข้อมูลทายาท
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {heirsList.map((heir, index) => (
+            {modalTab === "heirs" && (
+              <>
+                {/* Compact Allocation Meter & Presets */}
+                <div className="p-3 rounded-xl border border-blue-200/80 bg-blue-50/40 dark:border-blue-900 dark:bg-blue-950/20 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Percent className="h-4 w-4 text-blue-600" />
+                      <span className="font-bold text-blue-900 dark:text-blue-200">
+                        สัดส่วนรวม:
+                      </span>
+                      <span className={`text-sm font-extrabold ${Math.abs(totalPercentage - 100) < 0.01 ? "text-emerald-600" : "text-amber-600"}`}>
+                        {totalPercentage.toFixed(2)}% / 100%
+                      </span>
+                      {Math.abs(totalPercentage - 100) >= 0.01 && (
+                        <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                          ({totalPercentage > 100 ? `เกิน ${(totalPercentage - 100).toFixed(2)}%` : `ขาด ${(100 - totalPercentage).toFixed(2)}%`})
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={applyStandardAllocationPreset}
+                        className="h-7 text-[11px] border-blue-300 text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:text-blue-300"
+                      >
+                        สูตรมาตรฐาน (50/25/25)
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={applyEqualSplitPreset}
+                        className="h-7 text-[11px] border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                      >
+                        แบ่งเท่ากัน
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleAddHeir}
+                        className="h-7 text-[11px] gap-1 bg-blue-600 hover:bg-blue-700 text-white"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        เพิ่มทายาท
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="h-2 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                     <div
-                      key={index}
-                      className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3 shadow-xs"
-                    >
-                      <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-xs text-slate-900 dark:text-slate-100">
-                            ทายาทลำดับที่ {index + 1}
-                          </span>
-                          {getRelationshipBadge(heir.relationship)}
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => handleRemoveHeir(index)}
-                          className="h-6 w-6 p-0 text-rose-500 hover:bg-rose-50"
+                      className={`h-full transition-all duration-300 ${Math.abs(totalPercentage - 100) < 0.01 ? "bg-emerald-500" : totalPercentage > 100 ? "bg-rose-500" : "bg-blue-500"}`}
+                      style={{ width: `${Math.min(100, totalPercentage)}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Heirs List */}
+                <div className="space-y-3">
+
+                  {heirsList.length === 0 ? (
+                    <div className="text-center py-8 text-muted-foreground border rounded-xl p-4 space-y-2">
+                      <p className="text-xs">ยังไม่มีข้อมูลทายาทสำหรับกำลังพลนายนี้</p>
+                      <Button size="sm" variant="outline" onClick={handleAddHeir} className="text-xs gap-1">
+                        <Plus className="h-3.5 w-3.5" />
+                        กดเพิ่มข้อมูลทายาท
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {heirsList.map((heir, index) => (
+                        <div
+                          key={index}
+                          className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3 shadow-xs"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                        {/* 1. ความสัมพันธ์ตามกฎหมาย */}
-                        <div className="sm:col-span-3 space-y-1">
-                          <Label className="text-[11px]">ความสัมพันธ์ตามกฎหมาย</Label>
-                          <select
-                            value={heir.relationship}
-                            onChange={(e) => handleHeirChange(index, "relationship", e.target.value)}
-                            className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs font-semibold"
-                          >
-                            <optgroup label="── คู่สมรส ──">
-                              <option value="SPOUSE_LEGAL">คู่สมรสตามกฎหมาย (SPOUSE_LEGAL)</option>
-                              <option value="SPOUSE_DE_FACTO">คู่สมรสพฤตินัย (SPOUSE_DE_FACTO)</option>
-                            </optgroup>
-                            <optgroup label="── บุตร ──">
-                              <option value="CHILD_LEGITIMATE">บุตรชอบด้วยกฎหมาย (CHILD_LEGITIMATE)</option>
-                              <option value="CHILD_ADOPTED">บุตรบุญธรรม (CHILD_ADOPTED)</option>
-                            </optgroup>
-                            <optgroup label="── บิดา – มารดา ──">
-                              <option value="FATHER">บิดา (FATHER)</option>
-                              <option value="MOTHER">มารดา (MOTHER)</option>
-                            </optgroup>
-                            <optgroup label="── พี่/น้องร่วมสายเลือด ──">
-                              <option value="SIBLING_ELDER_BROTHER">พี่ชายร่วมสายเลือด (SIBLING_ELDER_BROTHER)</option>
-                              <option value="SIBLING_YOUNGER_BROTHER">น้องชายร่วมสายเลือด (SIBLING_YOUNGER_BROTHER)</option>
-                              <option value="SIBLING_ELDER_SISTER">พี่สาวร่วมสายเลือด (SIBLING_ELDER_SISTER)</option>
-                              <option value="SIBLING_YOUNGER_SISTER">น้องสาวร่วมสายเลือด (SIBLING_YOUNGER_SISTER)</option>
-                            </optgroup>
-                            <optgroup label="── ทายาทอื่น ──">
-                              <option value="OTHER_HEIR">ทายาทอื่นตามพินัยกรรม (OTHER_HEIR)</option>
-                            </optgroup>
-                          </select>
-                        </div>
-
-                        {/* 2. คำนำหน้า */}
-                        <div className="sm:col-span-2 space-y-1">
-                          <Label className="text-[11px]">คำนำหน้า</Label>
-                          <Input
-                            value={heir.title}
-                            onChange={(e) => handleHeirChange(index, "title", e.target.value)}
-                            placeholder="นาย / นาง / น.ส."
-                            className="h-8 text-xs"
-                          />
-                        </div>
-
-                        {/* 3. ชื่อ */}
-                        <div className="sm:col-span-3 space-y-1">
-                          <Label className="text-[11px]">ชื่อ <span className="text-red-500">*</span></Label>
-                          <Input
-                            value={heir.firstName}
-                            onChange={(e) => handleHeirChange(index, "firstName", e.target.value)}
-                            placeholder="ชื่อ"
-                            className="h-8 text-xs"
-                          />
-                        </div>
-
-                        {/* 4. นามสกุล */}
-                        <div className="sm:col-span-4 space-y-1">
-                          <Label className="text-[11px]">นามสกุล <span className="text-red-500">*</span></Label>
-                          <Input
-                            value={heir.lastName}
-                            onChange={(e) => handleHeirChange(index, "lastName", e.target.value)}
-                            placeholder="นามสกุล"
-                            className="h-8 text-xs"
-                          />
-                        </div>
-
-                        {/* 5. เลขบัตร ปชช. 13 หลัก (กรอกตัวเลขได้แค่ 13 หลักตามรูปแบบบัตร ปชช.) */}
-                        <div className="sm:col-span-4 space-y-1">
-                          <Label className="text-[11px]">เลขบัตร ปชช. 13 หลัก (รูปแบบบัตร ปชช.)</Label>
-                          <Input
-                            value={heir.nationalId}
-                            onChange={(e) => handleHeirNationalIdChange(index, e.target.value)}
-                            onKeyDown={(e) => {
-                              if (
-                                !/[0-9]/.test(e.key) &&
-                                !["Backspace", "Delete", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Enter"].includes(e.key) &&
-                                !e.ctrlKey &&
-                                !e.metaKey
-                              ) {
-                                e.preventDefault();
-                              }
-                            }}
-                            inputMode="numeric"
-                            maxLength={17}
-                            placeholder="0-0000-00000-00-0"
-                            className={`h-8 text-xs font-mono ${
-                              heir.nationalIdError
-                                ? "border-red-400 focus:ring-red-400"
-                                : heir.nationalId && heir.nationalId.replace(/\D/g, "").length === 13
-                                ? "border-emerald-400 focus:ring-emerald-400"
-                                : ""
-                            }`}
-                          />
-                          {heir.nationalIdError && (
-                            <p className="text-[10px] text-red-500 mt-0.5">{heir.nationalIdError}</p>
-                          )}
-                          {!heir.nationalIdError && heir.nationalId && heir.nationalId.replace(/\D/g, "").length === 13 && (
-                            <p className="text-[10px] text-emerald-600 mt-0.5">✓ เลขบัตรประชาชนถูกต้อง</p>
-                          )}
-                        </div>
-
-                        {/* 6. วัน/เดือน/ปี เกิด (ตัวเลือกปี เป็นรูปแบบ พ.ศ.) */}
-                        <div className="sm:col-span-5 space-y-1">
-                          <Label className="text-[11px]">วัน/เดือน/ปี เกิด (วัน / เดือนไทย / ปี พ.ศ.)</Label>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            <select
-                              value={heir.birthDay || 1}
-                              onChange={(e) => handleHeirBirthDateChange(index, "day", Number(e.target.value))}
-                              className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-xs text-slate-900 dark:text-slate-100">
+                                ทายาทลำดับที่ {index + 1}
+                              </span>
+                              {getRelationshipBadge(heir.relationship)}
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleRemoveHeir(index)}
+                              className="h-6 w-6 p-0 text-rose-500 hover:bg-rose-50"
                             >
-                              {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-                                <option key={d} value={d}>{d}</option>
-                              ))}
-                            </select>
-                            <select
-                              value={heir.birthMonth || 1}
-                              onChange={(e) => handleHeirBirthDateChange(index, "month", Number(e.target.value))}
-                              className="w-full h-8 rounded-md border border-input bg-background px-1.5 text-xs"
-                            >
-                              {THAI_MONTHS.map((m) => (
-                                <option key={m.value} value={m.value}>{m.label}</option>
-                              ))}
-                            </select>
-                            <select
-                              value={heir.birthYearBE || currentBE - (heir.age || 30)}
-                              onChange={(e) => handleHeirBirthDateChange(index, "yearBE", Number(e.target.value))}
-                              className="w-full h-8 rounded-md border border-input bg-background px-1.5 text-xs"
-                            >
-                              {BE_YEARS.map((y) => (
-                                <option key={y} value={y}>{y}</option>
-                              ))}
-                            </select>
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
                           </div>
-                        </div>
 
-                        {/* 7. อายุ (คำนวณอัตโนมัติ) */}
-                        <div className="sm:col-span-3 space-y-1">
-                          <Label className="text-[11px]">อายุ (คำนวณอัตโนมัติ)</Label>
-                          <Input
-                            type="number"
-                            value={heir.age}
-                            readOnly
-                            className="h-8 text-xs bg-slate-100 dark:bg-slate-800 cursor-not-allowed font-bold"
-                          />
-                          <p className="text-[9px] text-muted-foreground mt-0.5">คำนวณจากวันเกิด</p>
-                        </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                            {/* 1. ความสัมพันธ์ตามกฎหมาย */}
+                            <div className="sm:col-span-3 space-y-1">
+                              <Label className="text-[11px]">ความสัมพันธ์ตามกฎหมาย</Label>
+                              <select
+                                value={heir.relationship}
+                                onChange={(e) => handleHeirChange(index, "relationship", e.target.value)}
+                                className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs font-semibold"
+                              >
+                                <optgroup label="── คู่สมรส ──">
+                                  <option value="SPOUSE_LEGAL">คู่สมรสตามกฎหมาย (SPOUSE_LEGAL)</option>
+                                  <option value="SPOUSE_DE_FACTO">คู่สมรสพฤตินัย (SPOUSE_DE_FACTO)</option>
+                                </optgroup>
+                                <optgroup label="── บุตร ──">
+                                  <option value="CHILD_LEGITIMATE">บุตรชอบด้วยกฎหมาย (CHILD_LEGITIMATE)</option>
+                                  <option value="CHILD_ADOPTED">บุตรบุญธรรม (CHILD_ADOPTED)</option>
+                                </optgroup>
+                                <optgroup label="── บิดา – มารดา ──">
+                                  <option value="FATHER">บิดา (FATHER)</option>
+                                  <option value="MOTHER">มารดา (MOTHER)</option>
+                                </optgroup>
+                                <optgroup label="── พี่/น้องร่วมสายเลือด ──">
+                                  <option value="SIBLING_ELDER_BROTHER">พี่ชายร่วมสายเลือด (SIBLING_ELDER_BROTHER)</option>
+                                  <option value="SIBLING_YOUNGER_BROTHER">น้องชายร่วมสายเลือด (SIBLING_YOUNGER_BROTHER)</option>
+                                  <option value="SIBLING_ELDER_SISTER">พี่สาวร่วมสายเลือด (SIBLING_ELDER_SISTER)</option>
+                                  <option value="SIBLING_YOUNGER_SISTER">น้องสาวร่วมสายเลือด (SIBLING_YOUNGER_SISTER)</option>
+                                </optgroup>
+                                <optgroup label="── ทายาทอื่น ──">
+                                  <option value="OTHER_HEIR">ทายาทอื่นตามพินัยกรรม (OTHER_HEIR)</option>
+                                </optgroup>
+                              </select>
+                            </div>
 
-                        {/* 8. สัดส่วนร้อยละ (%) */}
-                        <div className="sm:col-span-3 space-y-1">
-                          <div className="flex items-center justify-between">
-                            <Label className="text-[11px] font-bold text-blue-700">สัดส่วนร้อยละ (%)</Label>
-                            <span className="text-[10px] text-purple-700 font-mono font-bold">
-                              {Number(heir.allocationPercentage || 0).toFixed(2)}%
-                            </span>
-                          </div>
-                          <Input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            max="100"
-                            value={heir.allocationPercentage}
-                            onChange={(e) => handleHeirChange(index, "allocationPercentage", parseFloat(e.target.value) || 0)}
-                            className="h-8 text-xs font-bold text-blue-700"
-                          />
-                        </div>
-
-                        {/* 9. เลขที่บัญชีธนาคาร (กรอกตัวเลขได้แค่ 15 หลัก) */}
-                        <div className="sm:col-span-5 space-y-1">
-                          <Label className="text-[11px]">ธนาคาร & เลขที่บัญชี (ตัวเลขสูงสุด 15 หลัก)</Label>
-                          <div className="grid grid-cols-5 gap-1.5">
-                            <div className="col-span-2">
+                            {/* 2. คำนำหน้า */}
+                            <div className="sm:col-span-2 space-y-1">
+                              <Label className="text-[11px]">คำนำหน้า</Label>
                               <Input
-                                value={heir.bankName}
-                                onChange={(e) => handleHeirChange(index, "bankName", e.target.value)}
-                                placeholder="ธนาคาร เช่น กรุงไทย"
+                                value={heir.title}
+                                onChange={(e) => handleHeirChange(index, "title", e.target.value)}
+                                placeholder="นาย / นาง / น.ส."
                                 className="h-8 text-xs"
                               />
                             </div>
-                            <div className="col-span-3 space-y-0.5">
+
+                            {/* 3. ชื่อ */}
+                            <div className="sm:col-span-3 space-y-1">
+                              <Label className="text-[11px]">ชื่อ <span className="text-red-500">*</span></Label>
                               <Input
-                                value={heir.bankAccountNumber}
-                                onChange={(e) => handleHeirBankAccountChange(index, e.target.value)}
+                                value={heir.firstName}
+                                onChange={(e) => handleHeirChange(index, "firstName", e.target.value)}
+                                placeholder="ชื่อ"
+                                className="h-8 text-xs"
+                              />
+                            </div>
+
+                            {/* 4. นามสกุล */}
+                            <div className="sm:col-span-4 space-y-1">
+                              <Label className="text-[11px]">นามสกุล <span className="text-red-500">*</span></Label>
+                              <Input
+                                value={heir.lastName}
+                                onChange={(e) => handleHeirChange(index, "lastName", e.target.value)}
+                                placeholder="นามสกุล"
+                                className="h-8 text-xs"
+                              />
+                            </div>
+
+                            {/* 5. เลขบัตร ปชช. 13 หลัก (กรอกตัวเลขได้แค่ 13 หลักตามรูปแบบบัตร ปชช.) */}
+                            <div className="sm:col-span-4 space-y-1">
+                              <Label className="text-[11px]">เลขบัตร ปชช. 13 หลัก (รูปแบบบัตร ปชช.)</Label>
+                              <Input
+                                value={heir.nationalId}
+                                onChange={(e) => handleHeirNationalIdChange(index, e.target.value)}
                                 onKeyDown={(e) => {
                                   if (
                                     !/[0-9]/.test(e.key) &&
@@ -1937,94 +1974,211 @@ export function HeirTable() {
                                   }
                                 }}
                                 inputMode="numeric"
-                                pattern="[0-9]*"
-                                maxLength={15}
-                                placeholder="เลขบัญชี (สูงสุด 15 หลัก)"
-                                className={`h-8 text-xs font-mono ${
-                                  heir.bankAccountError ? "border-amber-400 focus:ring-amber-400" : ""
-                                }`}
+                                maxLength={17}
+                                placeholder="0-0000-00000-00-0"
+                                className={`h-8 text-xs font-mono ${heir.nationalIdError
+                                    ? "border-red-400 focus:ring-red-400"
+                                    : heir.nationalId && heir.nationalId.replace(/\D/g, "").length === 13
+                                      ? "border-emerald-400 focus:ring-emerald-400"
+                                      : ""
+                                  }`}
                               />
-                              {heir.bankAccountError && (
-                                <p className="text-[9px] text-amber-600 mt-0.5">{heir.bankAccountError}</p>
+                              {heir.nationalIdError && (
+                                <p className="text-[10px] text-red-500 mt-0.5">{heir.nationalIdError}</p>
                               )}
+                              {!heir.nationalIdError && heir.nationalId && heir.nationalId.replace(/\D/g, "").length === 13 && (
+                                <p className="text-[10px] text-emerald-600 mt-0.5">✓ เลขบัตรประชาชนถูกต้อง</p>
+                              )}
+                            </div>
+
+                            {/* 6. วัน/เดือน/ปี เกิด (ตัวเลือกปี เป็นรูปแบบ พ.ศ.) */}
+                            <div className="sm:col-span-5 space-y-1">
+                              <Label className="text-[11px]">วัน/เดือน/ปี เกิด (วัน / เดือนไทย / ปี พ.ศ.)</Label>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                <select
+                                  value={heir.birthDay || 1}
+                                  onChange={(e) => handleHeirBirthDateChange(index, "day", Number(e.target.value))}
+                                  className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                                >
+                                  {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                                    <option key={d} value={d}>{d}</option>
+                                  ))}
+                                </select>
+                                <select
+                                  value={heir.birthMonth || 1}
+                                  onChange={(e) => handleHeirBirthDateChange(index, "month", Number(e.target.value))}
+                                  className="w-full h-8 rounded-md border border-input bg-background px-1.5 text-xs"
+                                >
+                                  {THAI_MONTHS.map((m) => (
+                                    <option key={m.value} value={m.value}>{m.label}</option>
+                                  ))}
+                                </select>
+                                <select
+                                  value={heir.birthYearBE || currentBE - (heir.age || 30)}
+                                  onChange={(e) => handleHeirBirthDateChange(index, "yearBE", Number(e.target.value))}
+                                  className="w-full h-8 rounded-md border border-input bg-background px-1.5 text-xs"
+                                >
+                                  {BE_YEARS.map((y) => (
+                                    <option key={y} value={y}>{y}</option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+
+                            {/* 7. อายุ (คำนวณอัตโนมัติ) */}
+                            <div className="sm:col-span-3 space-y-1">
+                              <Label className="text-[11px]">อายุ (คำนวณอัตโนมัติ)</Label>
+                              <Input
+                                type="number"
+                                value={heir.age}
+                                readOnly
+                                className="h-8 text-xs bg-slate-100 dark:bg-slate-800 cursor-not-allowed font-bold"
+                              />
+                              <p className="text-[9px] text-muted-foreground mt-0.5">คำนวณจากวันเกิด</p>
+                            </div>
+
+                            {/* 8. สัดส่วนร้อยละ (%) */}
+                            <div className="sm:col-span-3 space-y-1">
+                              <div className="flex items-center justify-between">
+                                <Label className="text-[11px] font-bold text-blue-700">สัดส่วนร้อยละ (%)</Label>
+                                <span className="text-[10px] text-purple-700 font-mono font-bold">
+                                  {Number(heir.allocationPercentage || 0).toFixed(2)}%
+                                </span>
+                              </div>
+                              <Input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                max="100"
+                                value={heir.allocationPercentage}
+                                onChange={(e) => handleHeirChange(index, "allocationPercentage", parseFloat(e.target.value) || 0)}
+                                className="h-8 text-xs font-bold text-blue-700"
+                              />
+                            </div>
+
+                            {/* 9. เลขที่บัญชีธนาคาร (กรอกตัวเลขได้แค่ 15 หลัก) */}
+                            <div className="sm:col-span-5 space-y-1">
+                              <Label className="text-[11px]">ธนาคาร & เลขที่บัญชี (ตัวเลขสูงสุด 15 หลัก)</Label>
+                              <div className="grid grid-cols-5 gap-1.5">
+                                <div className="col-span-2">
+                                  <Input
+                                    value={heir.bankName}
+                                    onChange={(e) => handleHeirChange(index, "bankName", e.target.value)}
+                                    placeholder="ธนาคาร เช่น กรุงไทย"
+                                    className="h-8 text-xs"
+                                  />
+                                </div>
+                                <div className="col-span-3 space-y-0.5">
+                                  <Input
+                                    value={heir.bankAccountNumber}
+                                    onChange={(e) => handleHeirBankAccountChange(index, e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (
+                                        !/[0-9]/.test(e.key) &&
+                                        !["Backspace", "Delete", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Enter"].includes(e.key) &&
+                                        !e.ctrlKey &&
+                                        !e.metaKey
+                                      ) {
+                                        e.preventDefault();
+                                      }
+                                    }}
+                                    inputMode="numeric"
+                                    pattern="[0-9]*"
+                                    maxLength={15}
+                                    placeholder="เลขบัญชี (สูงสุด 15 หลัก)"
+                                    className={`h-8 text-xs font-mono ${heir.bankAccountError ? "border-amber-400 focus:ring-amber-400" : ""
+                                      }`}
+                                  />
+                                  {heir.bankAccountError && (
+                                    <p className="text-[9px] text-amber-600 mt-0.5">{heir.bankAccountError}</p>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* 10. เบอร์โทรศัพท์ติดต่อ (กรอกได้แค่ตัวเลข 10 หลักตามรูปแบบเบอร์มือถือ) */}
+                            <div className="sm:col-span-4 space-y-1">
+                              <Label className="text-[11px]">เบอร์โทรศัพท์ (10 หลัก)</Label>
+                              <Input
+                                value={heir.phone}
+                                onChange={(e) => handleHeirPhoneChange(index, e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (
+                                    !/[0-9]/.test(e.key) &&
+                                    !["Backspace", "Delete", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Enter"].includes(e.key) &&
+                                    !e.ctrlKey &&
+                                    !e.metaKey
+                                  ) {
+                                    e.preventDefault();
+                                  }
+                                }}
+                                inputMode="numeric"
+                                maxLength={12}
+                                placeholder="08x-xxx-xxxx"
+                                className={`h-8 text-xs font-mono ${heir.phoneError ? "border-red-400 focus:ring-red-400" : ""
+                                  }`}
+                              />
+                              {heir.phoneError && (
+                                <p className="text-[10px] text-red-500 mt-0.5">{heir.phoneError}</p>
+                              )}
+                            </div>
+
+                            {/* 11. ตัวเลือกเพิ่มเติม / เงื่อนไข */}
+                            <div className="sm:col-span-12 flex flex-wrap items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 gap-3">
+                              <div className="flex items-center gap-4">
+                                <label className="flex items-center gap-1.5 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={heir.isDesignatedSuccessor}
+                                    onChange={(e) => handleHeirChange(index, "isDesignatedSuccessor", e.target.checked)}
+                                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                                  />
+                                  <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                                    ทายาทบรรจุทดแทน
+                                  </span>
+                                </label>
+
+                                <label className="flex items-center gap-1.5 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={heir.documentsVerified}
+                                    onChange={(e) => handleHeirChange(index, "documentsVerified", e.target.checked)}
+                                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                                  />
+                                  <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                                    ตรวจสอบเอกสารแล้ว
+                                  </span>
+                                </label>
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] text-muted-foreground">สถานะ:</span>
+                                <select
+                                  value={heir.isAlive ? "ALIVE" : "DECEASED"}
+                                  onChange={(e) => handleHeirChange(index, "isAlive", e.target.value === "ALIVE")}
+                                  className="h-7 rounded border border-input bg-background px-2 text-[11px]"
+                                >
+                                  <option value="ALIVE">มีชีวิต</option>
+                                  <option value="DECEASED">ถึงแก่กรรม</option>
+                                </select>
+                              </div>
                             </div>
                           </div>
                         </div>
-
-                        {/* 10. เบอร์โทรศัพท์ติดต่อ (กรอกได้แค่ตัวเลข 10 หลักตามรูปแบบเบอร์มือถือ) */}
-                        <div className="sm:col-span-4 space-y-1">
-                          <Label className="text-[11px]">เบอร์โทรศัพท์ (10 หลัก)</Label>
-                          <Input
-                            value={heir.phone}
-                            onChange={(e) => handleHeirPhoneChange(index, e.target.value)}
-                            onKeyDown={(e) => {
-                              if (
-                                !/[0-9]/.test(e.key) &&
-                                !["Backspace", "Delete", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Enter"].includes(e.key) &&
-                                !e.ctrlKey &&
-                                !e.metaKey
-                              ) {
-                                e.preventDefault();
-                              }
-                            }}
-                            inputMode="numeric"
-                            maxLength={12}
-                            placeholder="08x-xxx-xxxx"
-                            className={`h-8 text-xs font-mono ${
-                              heir.phoneError ? "border-red-400 focus:ring-red-400" : ""
-                            }`}
-                          />
-                          {heir.phoneError && (
-                            <p className="text-[10px] text-red-500 mt-0.5">{heir.phoneError}</p>
-                          )}
-                        </div>
-
-                        {/* 11. ตัวเลือกเพิ่มเติม / เงื่อนไข */}
-                        <div className="sm:col-span-12 flex flex-wrap items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 gap-3">
-                          <div className="flex items-center gap-4">
-                            <label className="flex items-center gap-1.5 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={heir.isDesignatedSuccessor}
-                                onChange={(e) => handleHeirChange(index, "isDesignatedSuccessor", e.target.checked)}
-                                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                              />
-                              <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                                ทายาทบรรจุทดแทน
-                              </span>
-                            </label>
-
-                            <label className="flex items-center gap-1.5 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={heir.documentsVerified}
-                                onChange={(e) => handleHeirChange(index, "documentsVerified", e.target.checked)}
-                                className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                              />
-                              <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                                ตรวจสอบเอกสารแล้ว
-                              </span>
-                            </label>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <span className="text-[11px] text-muted-foreground">สถานะ:</span>
-                            <select
-                              value={heir.isAlive ? "ALIVE" : "DECEASED"}
-                              onChange={(e) => handleHeirChange(index, "isAlive", e.target.value === "ALIVE")}
-                              className="h-7 rounded border border-input bg-background px-2 text-[11px]"
-                            >
-                              <option value="ALIVE">มีชีวิต</option>
-                              <option value="DECEASED">ถึงแก่กรรม</option>
-                            </select>
-                          </div>
-                        </div>
-                      </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
                 </div>
-              )}
-            </div>
+              </>
+            )}
+
+            {/* Tab 2: 7 หนังสือแสดงเจตนา (Heir Intent Documents) */}
+            {modalTab === "documents" && (
+              <HeirIntentDocumentsSection
+                documents={intentDocuments}
+                onChange={setIntentDocuments}
+              />
+            )}
 
             {/* Error and Success Alerts */}
             {errorMessage && (

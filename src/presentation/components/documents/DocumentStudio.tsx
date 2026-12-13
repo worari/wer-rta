@@ -9,7 +9,7 @@ import { Button } from "@/presentation/components/ui/button";
 import { Badge } from "@/presentation/components/ui/badge";
 import { Input } from "@/presentation/components/ui/input";
 import { Label } from "@/presentation/components/ui/label";
-import { formatCurrency } from "@/presentation/lib/utils";
+import { formatCurrency, withBasePath } from "@/presentation/lib/utils";
 import {
   FileText,
   Printer,
@@ -76,9 +76,11 @@ export function DocumentStudio() {
     if (!selectedPersonnel) return;
     setDownloadingDocx(true);
 
-    const url = `/api/documents/export?template=${selectedTemplate}&personnelId=${selectedPersonnel.id}&officerName=${encodeURIComponent(
-      officerName
-    )}&officerPosition=${encodeURIComponent(officerPosition)}&issuedDate=${encodeURIComponent(issuedDate)}`;
+    const url = withBasePath(
+      `/api/documents/export?template=${selectedTemplate}&personnelId=${selectedPersonnel.id}&officerName=${encodeURIComponent(
+        officerName
+      )}&officerPosition=${encodeURIComponent(officerPosition)}&issuedDate=${encodeURIComponent(issuedDate)}`
+    );
 
     window.open(url, "_blank");
     setTimeout(() => setDownloadingDocx(false), 1500);

@@ -19,7 +19,7 @@ import {
 } from "@/presentation/components/ui/dialog";
 import { ThaiBuddhistDatePicker } from "@/presentation/components/calculator/ThaiBuddhistDatePicker";
 import { searchAddressByProvince, type ThaiAddressEntry } from "thai-address-database";
-import { cn } from "@/presentation/lib/utils";
+import { cn, withBasePath } from "@/presentation/lib/utils";
 import type { MilitaryPersonnelRecord } from "@/infrastructure/database/repositories/MilitaryStoreManager";
 import type { IncidentCasualty, LossType, LossReportDispatchMeta } from "@/infrastructure/database/repositories/LossIncidentReportRepository";
 import {
@@ -59,6 +59,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { AddressCombobox } from "@/presentation/components/ui/address-combobox";
+import { Kp4SignalMessagePreview } from "@/presentation/components/loss-reports/Kp4SignalMessagePreview";
 
 interface LossIncidentReport {
   id: string;
@@ -82,6 +83,7 @@ interface LossIncidentReport {
   engagementBehavior: string;
   enemyAction: "ENEMY" | "NO_ENEMY";
   casualties: IncidentCasualty[];
+  dispatchMeta?: LossReportDispatchMeta | null;
   createdByUserName?: string | null;
 }
 
@@ -98,7 +100,7 @@ const DEFAULT_FORM = {
   eventSummary: "",
   behaviorSummary: "",
   engagementBehavior: "ปะทะและยิงต่อสู้กับกลุ่มผู้ก่อความไม่สงบ / ข้าศึก",
-  enemyAction: "ENEMY" as "ENEMY" | "NO_ENEMY",
+  enemyAction: "NO_ENEMY" as "ENEMY" | "NO_ENEMY",
 };
 
 const COMMON_PROVINCES = [
@@ -192,15 +194,21 @@ function formatThaiDate(value?: string) {
 
 const DEFAULT_DISPATCH_META: LossReportDispatchMeta = {
   urgency: "ด่วนที่สุด",
+  infoUrgency: "ด่วน",
   classification: "ลับมาก",
-  fromUnit: "",
+  fromUnit: "กพ.ทบ.",
   toUnit: "ผบ.ศปก.ทบ.",
   infoUnits: "ศปก.ทบ., กกล.สุรนารี, พล.ร.6, ฉก.1, ร.6, ร.6 พัน.1, ร.6 พัน.2",
   referenceNumber: "",
+  formNumber: "",
+  instructions: "",
+  wordGroupCount: "",
+  refNews: "",
   missionForce: "",
   writerName: "",
   writerUnit: "",
   writerPhone: "",
+  writerRtaPhone: "",
   approverRank: "",
   approverName: "",
   equipmentDamage: "",
@@ -224,9 +232,10 @@ export function LossIncidentReportTable() {
   // Casualties in the current form (1:N)
   const [formCasualties, setFormCasualties] = useState<IncidentCasualty[]>([]);
 
-  // Dispatch meta (กพ.4 / สส.2 header)
+  // Dispatch meta (กพ.4 / สส.6 header)
   const [dispatchMeta, setDispatchMeta] = useState<LossReportDispatchMeta>(DEFAULT_DISPATCH_META);
-  const [showDispatchForm, setShowDispatchForm] = useState(false);
+  const [showDispatchForm, setShowDispatchForm] = useState(true);
+  const [showKp4LivePreview, setShowKp4LivePreview] = useState(true);
 
   // Document preview modal
   const [previewModal, setPreviewModal] = useState<{ open: boolean; template: "KP3" | "KP4"; reportId: string } | null>(null);
@@ -528,22 +537,32 @@ export function LossIncidentReportTable() {
     setPersonnelSearchTerm("");
   };
 
-  // Submit Incident Report
-  const submit = async () => {
-    if (!form.incidentDate || !form.incidentTime || !form.mgrsCoordinate.trim() || !form.eventSummary.trim()) {
-      setMessage({
-        type: "error",
-        text: "กรุณากรอกข้อมูลสำคัญให้ครบ: วันเกิดเหตุ เวลา พิกัดทางทหาร MGRS และรายละเอียดเหตุการณ์",
-      });
-      return;
-    }
+  // Submit Incident Report (supports isDraft = true to save draft before final submission)
+  const submit = async (isDraft = false) => {
+    if (isDraft) {
+      if (!form.incidentDate) {
+        setMessage({
+          type: "error",
+          text: "กรุณาระบุวันเกิดเหตุเพื่อบันทึกร่างรายงาน",
+        });
+        return;
+      }
+    } else {
+      if (!form.incidentDate || !form.incidentTime || !form.mgrsCoordinate.trim() || !form.eventSummary.trim()) {
+        setMessage({
+          type: "error",
+          text: "กรุณากรอกข้อมูลสำคัญให้ครบ: วันเกิดเหตุ เวลา พิกัดทางทหาร MGRS และรายละเอียดเหตุการณ์",
+        });
+        return;
+      }
 
-    if (formCasualties.length === 0) {
-      setMessage({
-        type: "error",
-        text: "กรุณาเพิ่มกำลังพลที่สูญเสียอย่างน้อย 1 นาย ในเหตุการณ์นี้ (ค้นหาและเลือกจากทะเบียนกำลังพล)",
-      });
-      return;
+      if (formCasualties.length === 0) {
+        setMessage({
+          type: "error",
+          text: "กรุณาเพิ่มกำลังพลที่สูญเสียอย่างน้อย 1 นาย ในเหตุการณ์นี้ (ค้นหาและเลือกจากทะเบียนกำลังพล)",
+        });
+        return;
+      }
     }
 
     // Pre-flight check: Ensure none of the casualties are reported in another loss report
@@ -563,13 +582,22 @@ export function LossIncidentReportTable() {
     setSaving(true);
     try {
       const primary = formCasualties[0];
+      const cleanBehavior = (form.behaviorSummary || "").replace(/^\[DRAFT\]\s*/i, "").trim();
       const payload = {
         ...form,
+        isDraft,
+        incidentTime: form.incidentTime || "00:00",
+        mgrsCoordinate: form.mgrsCoordinate.trim() || (isDraft ? "รอระบุพิกัด" : ""),
+        eventSummary: form.eventSummary.trim() || (isDraft ? "[ฉบับร่าง] รอข้อมูลรายละเอียดเหตุการณ์ครบถ้วน" : ""),
+        behaviorSummary: isDraft
+          ? `[DRAFT]${cleanBehavior ? ` ${cleanBehavior}` : ""}`
+          : cleanBehavior,
         personnelId: primary?.personnelId || null,
         militaryId: primary?.militaryId || null,
         rankAbbr: primary?.rankAbbr || null,
         fullName: primary?.fullName || null,
         casualties: formCasualties,
+        dispatchMeta,
       };
 
       const method = editingId ? "PUT" : "POST";
@@ -585,9 +613,11 @@ export function LossIncidentReportTable() {
       if (res.ok && json.success) {
         setMessage({
           type: "success",
-          text: editingId
-            ? "บันทึกการแก้ไขรายงานการสูญเสียเรียบร้อยแล้ว"
-            : `บันทึกรายงานการสูญเสียสำเร็จ (กำลังพลสูญเสีย ${formCasualties.length} นาย)`,
+          text: isDraft
+            ? "บันทึกร่างรายงานการสูญเสียเรียบร้อยแล้ว (สามารถกลับมาแก้ไขและส่งรายงานจริงได้ภายหลัง)"
+            : editingId
+            ? "บันทึกและส่งรายงานการสูญเสียเรียบร้อยแล้ว"
+            : `ส่งรายงานการสูญเสียสำเร็จ (กำลังพลสูญเสีย ${formCasualties.length} นาย)`,
         });
         resetForm();
         await fetchReports();
@@ -640,6 +670,12 @@ export function LossIncidentReportTable() {
       setFormCasualties([]);
     }
 
+    setDispatchMeta({
+      ...DEFAULT_DISPATCH_META,
+      ...(report.dispatchMeta || {}),
+    });
+    setShowDispatchForm(true);
+
     // Scroll up smoothly to form
     window.scrollTo({ top: 350, behavior: "smooth" });
     setMessage({
@@ -669,7 +705,7 @@ export function LossIncidentReportTable() {
 
   // Download official documents
   const downloadReport = (id: string, template: "KP3" | "KP4", format: "docx" | "pdf") => {
-    window.open(`/api/loss-reports/${id}/export?template=${template}&format=${format}`, "_blank");
+    window.open(withBasePath(`/api/loss-reports/${id}/export?template=${template}&format=${format}`), "_blank");
   };
 
   // Filtered reports for table
@@ -1572,6 +1608,7 @@ export function LossIncidentReportTable() {
 
                 <div className="relative">
                   <Input
+                    id="loss-engagement-behavior-input"
                     list="loss-engagement-behavior-list"
                     value={form.engagementBehavior}
                     onChange={(e) => {
@@ -1610,16 +1647,25 @@ export function LossIncidentReportTable() {
                     { label: "🛡️ รปภ.ครูและเส้นทาง", val: "ปฏิบัติหน้าที่ รปภ.คณะครู บุคลากรทางการศึกษา และเส้นทาง", enemy: "ENEMY" },
                     { label: "🛑 จุดตรวจ/จุดสกัด", val: "ตั้งจุดตรวจ / จุดสกัด (Pop-up Checkpoint) และตรวจค้นยานพาหนะ", enemy: "ENEMY" },
                     { label: "🚑 อุบัติเหตุสนาม", val: "อุบัติเหตุจากการปฏิบัติหน้าที่ราชการสนาม", enemy: "NO_ENEMY" },
+                    { label: "✏️ อื่นๆ (ระบุเอง)", val: "", enemy: "NO_ENEMY", isCustom: true },
                   ].map((preset) => (
                     <button
                       key={preset.label}
                       type="button"
-                      onClick={() => setForm((prev) => ({ ...prev, engagementBehavior: preset.val, enemyAction: preset.enemy as any }))}
+                      onClick={() => {
+                        if ((preset as any).isCustom) {
+                          setForm((prev) => ({ ...prev, engagementBehavior: "", enemyAction: prev.enemyAction }));
+                          const el = document.getElementById("loss-engagement-behavior-input");
+                          if (el) el.focus();
+                        } else {
+                          setForm((prev) => ({ ...prev, engagementBehavior: preset.val, enemyAction: preset.enemy as any }));
+                        }
+                      }}
                       className={cn(
                         "text-[10px] px-2 py-0.5 rounded-md border transition-colors font-medium",
-                        form.engagementBehavior === preset.val
-                          ? "bg-rose-100 border-rose-300 text-rose-800 dark:bg-rose-950/40 dark:border-rose-700 dark:text-rose-300 font-bold"
-                          : "bg-background border-slate-200 dark:border-slate-800 text-muted-foreground hover:bg-slate-100 dark:hover:bg-slate-800"
+                        !(preset as any).isCustom && form.engagementBehavior === preset.val
+                          ? "bg-blue-100 border-blue-400 text-blue-900 font-bold"
+                          : "bg-background border-slate-200 text-slate-600 hover:bg-blue-50 hover:text-blue-900"
                       )}
                     >
                       {preset.label}
@@ -1641,28 +1687,91 @@ export function LossIncidentReportTable() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="NO_ENEMY">มิใช่ข้าศึก / อุบัติเหตุ / ภัยธรรมชาติ</SelectItem>
                     <SelectItem value="ENEMY">ข้าศึก / ผู้ก่อการร้าย / ผู้ก่อความไม่สงบ</SelectItem>
-                    <SelectItem value="NO_ENEMY">อุบัติเหตุ / ภัยธรรมชาติ / ไม่มีข้าศึก</SelectItem>
                   </SelectContent>
                 </Select>
                 <p className="text-[10px] text-muted-foreground">
-                  {form.enemyAction === "ENEMY"
-                    ? "✓ ได้รับสิทธิประโยชน์กรณีการสู้รบ/การปะทะกับฝ่ายตรงข้าม"
-                    : "✓ ได้รับสิทธิประโยชน์กรณีปฏิบัติหน้าที่ราชการสนาม (ไม่ปรากฏฝ่ายตรงข้าม)"}
+                  {form.enemyAction === "NO_ENEMY"
+                    ? "✓ กรณีมิใช่ข้าศึก / อุบัติเหตุ / ปฏิบัติหน้าที่ราชการสนาม"
+                    : "✓ กรณีการสู้รบ / การปะทะกับข้าศึกหรือฝ่ายตรงข้าม"}
                 </p>
               </div>
 
-              {/* Event Summary */}
-              <div className="md:col-span-12 space-y-1">
-                <label className="font-semibold text-foreground flex items-center gap-1">
-                  <span className="text-rose-500">*</span> รายละเอียดเหตุการณ์ พฤติกรรมโดยย่อ (สำหรับออก กพ.3/กพ.4):
-                </label>
+              {/* Event Summary with Official 5W1H Templates */}
+              <div className="md:col-span-12 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <label className="font-semibold text-foreground flex items-center gap-1">
+                    <span className="text-rose-500">*</span> รายละเอียดเหตุการณ์ พฤติกรรมโดยย่อ (สำหรับออก กพ.3/กพ.4):
+                  </label>
+                  <span className="text-[10px] text-muted-foreground">
+                    คลิกเลือกรูปแบบตัวอย่างมาตรฐาน (5W1H) เพื่อเติมโครงร่างข้อความ:
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    {
+                      label: "📋 แบบปะทะ / ซุ่มโจมตี",
+                      build: () => {
+                        const dt = form.incidentDate ? formatThaiDate(form.incidentDate) : "[วัน เดือน ปี พ.ศ.]";
+                        const tm = form.incidentTime || "[เวลา]";
+                        const loc = [form.village && `บ.${form.village}`, form.subdistrict && `ต.${form.subdistrict}`, form.district && `อ.${form.district}`, form.province && `จ.${form.province}`].filter(Boolean).join(" ") || "[สถานที่เกิดเหตุ]";
+                        const mgrsTxt = form.mgrsCoordinate || "[พิกัด MGRS]";
+                        const names = formCasualties.length > 0 ? formCasualties.map((c) => `${c.rankAbbr || ""} ${c.fullName}`).join(", ") : "[ยศ ชื่อ-สกุล กำลังพล]";
+                        return `เมื่อวันที่ ${dt} เวลาประมาณ ${tm} น. ขณะที่ ${names} ปฏิบัติหน้าที่ราชการสนาม (ลาดตระเวน/รปภ.เส้นทาง) บริเวณ ${loc} พิกัด ${mgrsTxt} ได้เกิดเหตุกลุ่มผู้ก่อความไม่สงบ/ฝ่ายตรงข้ามไม่ทราบจำนวนใช้อาวุธปืนสงครามซุ่มโจมตีและยิงปะทะกันเป็นเวลาประมาณ [จำนวน] นาที เป็นเหตุให้กำลังพลได้รับบาดเจ็บ/เสียชีวิต [ระบุลักษณะบาดแผล/อาการ] หน่วยได้เข้าควบคุมพื้นที่และเร่งนำส่งผู้บาดเจ็บเข้ารับการรักษา ณ [ชื่อโรงพยาบาล] เรียบร้อยแล้ว`;
+                      },
+                    },
+                    {
+                      label: "💣 แบบลอบวางระเบิด (IED) / กับระเบิด",
+                      build: () => {
+                        const dt = form.incidentDate ? formatThaiDate(form.incidentDate) : "[วัน เดือน ปี พ.ศ.]";
+                        const tm = form.incidentTime || "[เวลา]";
+                        const loc = [form.village && `บ.${form.village}`, form.subdistrict && `ต.${form.subdistrict}`, form.district && `อ.${form.district}`, form.province && `จ.${form.province}`].filter(Boolean).join(" ") || "[สถานที่เกิดเหตุ]";
+                        const mgrsTxt = form.mgrsCoordinate || "[พิกัด MGRS]";
+                        const names = formCasualties.length > 0 ? formCasualties.map((c) => `${c.rankAbbr || ""} ${c.fullName}`).join(", ") : "[ยศ ชื่อ-สกุล กำลังพล]";
+                        return `เมื่อวันที่ ${dt} เวลาประมาณ ${tm} น. ขณะที่ชุดปฏิบัติการซึ่งมี ${names} ปฏิบัติหน้าที่ลาดตระเวนรักษาความปลอดภัยเส้นทาง บริเวณ ${loc} พิกัด ${mgrsTxt} ได้เกิดเหตุคนร้ายลอบวางระเบิดแสวงเครื่อง (IED) / เหยียบกับระเบิด แรงระเบิดส่งผลให้กำลังพลประสบเหตุ [ระบุอาการบาดเจ็บ/เสียชีวิต] และยุทโธปกรณ์/ยานพาหนะได้รับความเสียหาย [ระบุความเสียหาย] หน่วยได้ดำเนินการปิดกั้นพื้นที่และส่งกลับสายแพทย์ไปยัง [ชื่อโรงพยาบาล] แล้ว`;
+                      },
+                    },
+                    {
+                      label: "🚑 แบบอุบัติเหตุระหว่างปฏิบัติหน้าที่",
+                      build: () => {
+                        const dt = form.incidentDate ? formatThaiDate(form.incidentDate) : "[วัน เดือน ปี พ.ศ.]";
+                        const tm = form.incidentTime || "[เวลา]";
+                        const loc = [form.village && `บ.${form.village}`, form.subdistrict && `ต.${form.subdistrict}`, form.district && `อ.${form.district}`, form.province && `จ.${form.province}`].filter(Boolean).join(" ") || "[สถานที่เกิดเหตุ]";
+                        const mgrsTxt = form.mgrsCoordinate || "[พิกัด MGRS]";
+                        const names = formCasualties.length > 0 ? formCasualties.map((c) => `${c.rankAbbr || ""} ${c.fullName}`).join(", ") : "[ยศ ชื่อ-สกุล กำลังพล]";
+                        return `เมื่อวันที่ ${dt} เวลาประมาณ ${tm} น. ขณะที่ ${names} ปฏิบัติหน้าที่ราชการสนาม / เคลื่อนย้ายกำลังตามคำสั่งหน่วย บริเวณ ${loc} พิกัด ${mgrsTxt} ได้ประสบอุบัติเหตุ [ระบุสาเหตุ เช่น ยานพาหนะเสียหลัก/พลัดตก/อุบัติเหตุจากการปฏิบัติงาน] (มิใช่การกระทำของข้าศึก) เป็นเหตุให้กำลังพลได้รับบาดเจ็บ/เสียชีวิต [ระบุอาการ] หน่วยได้นำตัวส่งเข้ารับการรักษา ณ [ชื่อโรงพยาบาล] และรายงานผู้บังคับบัญชาตามลำดับชั้นเรียบร้อยแล้ว`;
+                      },
+                    },
+                    {
+                      label: "🏥 แบบเจ็บป่วยระหว่างปฏิบัติราชการสนาม",
+                      build: () => {
+                        const dt = form.incidentDate ? formatThaiDate(form.incidentDate) : "[วัน เดือน ปี พ.ศ.]";
+                        const tm = form.incidentTime || "[เวลา]";
+                        const loc = [form.village && `บ.${form.village}`, form.subdistrict && `ต.${form.subdistrict}`, form.district && `อ.${form.district}`, form.province && `จ.${form.province}`].filter(Boolean).join(" ") || "[ฐานปฏิบัติการ/สถานที่]";
+                        const names = formCasualties.length > 0 ? formCasualties.map((c) => `${c.rankAbbr || ""} ${c.fullName}`).join(", ") : "[ยศ ชื่อ-สกุล กำลังพล]";
+                        return `เมื่อวันที่ ${dt} เวลาประมาณ ${tm} น. ขณะที่ ${names} ปฏิบัติหน้าที่ราชการสนาม ณ ${loc} ได้เกิดอาการเจ็บป่วยกะทันหัน [ระบุอาการ เช่น หมดสติ/โรคลมร้อน/ไข้มาลาเรีย/เจ็บหน้าอก] (มิใช่การกระทำของข้าศึก) หน่วยได้ปฐมพยาบาลเบื้องต้นและเร่งส่งตัวเข้ารับการรักษา ณ [ชื่อโรงพยาบาล] แพทย์ลงความเห็นว่า [ระบุผลการวินิจฉัย/สถานะปัจจุบัน]`;
+                      },
+                    },
+                  ].map((tpl) => (
+                    <button
+                      key={tpl.label}
+                      type="button"
+                      onClick={() => setForm((prev) => ({ ...prev, eventSummary: tpl.build() }))}
+                      className="text-[10px] px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50/70 text-[#1e3a8a] hover:bg-blue-100 font-semibold transition-colors"
+                    >
+                      {tpl.label}
+                    </button>
+                  ))}
+                </div>
+
                 <textarea
                   value={form.eventSummary}
                   onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setForm((prev) => ({ ...prev, eventSummary: e.target.value }))}
-                  placeholder="ระบุเหตุการณ์โดยละเอียด เช่น ขณะปฏิบัติหน้าที่ลาดตระเวนเส้นทาง ได้เกิดเหตุคนร้ายไม่ทราบจำนวนลอบวางระเบิดแสวงเครื่องและใช้อาวุธปืนสงครามยิงเข้าใส่..."
-                  rows={3}
-                  className="flex min-h-[70px] w-full rounded-md border border-input bg-background px-3 py-2 text-xs ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 resize-none"
+                  placeholder="ระบุเหตุการณ์โดยละเอียด (ใคร ทำอะไร ที่ไหน เมื่อไร อย่างไร และผลการส่งกลับสายแพทย์)..."
+                  rows={4}
+                  className="flex min-h-[88px] w-full rounded-md border border-input bg-background px-3 py-2 text-xs ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 resize-y"
                 />
               </div>
 
@@ -1679,155 +1788,241 @@ export function LossIncidentReportTable() {
             </div>
           </div>
 
-          {/* SECTION 4: DISPATCH META (กพ.4 / สส.2 Header) */}
-          <div className="space-y-3 p-4 rounded-xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/40 dark:bg-blue-950/20">
-            <button
-              type="button"
-              className="w-full flex items-center justify-between text-sm font-bold text-blue-900 dark:text-blue-200 pb-2 border-b border-blue-200 dark:border-blue-900"
-              onClick={() => setShowDispatchForm((v) => !v)}
-            >
-              <span className="flex items-center gap-2">
-                <Send className="h-4 w-4 text-blue-600" />
-                ส่วนที่ 4: ข้อมูลหัวกระดาษเขียนข่าว สส.๒ (สำหรับ กพ.๔ ด่วน)
-                <Badge className="bg-blue-600 text-white text-[10px] hover:bg-blue-700">กพ.๔ Dispatch Meta</Badge>
-              </span>
-              {showDispatchForm ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-            </button>
+          {/* SECTION 4: DISPATCH META (กพ.4 / แบบ สส.๖ ทบ.๔๖๓-๐๐๗) + REAL-TIME A4 PREVIEW */}
+          <div className="space-y-4 p-4 rounded-xl border border-teal-200 bg-teal-50/40">
+            <div className="w-full flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-teal-200">
+              <button
+                type="button"
+                className="flex items-center gap-2 text-sm font-bold text-[#0f4c5c] text-left"
+                onClick={() => setShowDispatchForm((v) => !v)}
+              >
+                <Send className="h-4 w-4 text-[#0f4c5c]" />
+                ส่วนที่ 4: ข้อมูลหัวกระดาษเขียนข่าว สส.๒ / แบบ สส.๖ (สำหรับ กพ.๔ ด่วน)
+                <Badge className="bg-[#0f4c5c] text-white text-[10px] hover:bg-[#0b3946]">ทบ.๔๖๓-๐๐๗</Badge>
+                {showDispatchForm ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              </button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={showKp4LivePreview ? "default" : "outline"}
+                  onClick={() => {
+                    setShowDispatchForm(true);
+                    setShowKp4LivePreview((v) => !v);
+                  }}
+                  className={
+                    showKp4LivePreview
+                      ? "h-7 text-[11px] bg-[#1e3a8a] hover:bg-[#172e6e] text-white"
+                      : "h-7 text-[11px] border-teal-300 text-[#0f4c5c] bg-white hover:bg-teal-50"
+                  }
+                >
+                  <Eye className="h-3.5 w-3.5 mr-1" />
+                  {showKp4LivePreview ? "ซ่อนพรีวิว กพ.๔ (A4)" : "แสดงพรีวิว กพ.๔ (A4) เรียลไทม์"}
+                </Button>
+              </div>
+            </div>
 
             {showDispatchForm && (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs pt-1">
-                <div className="md:col-span-3 space-y-1">
-                  <label className="font-semibold text-foreground">ความเร่งด่วน:</label>
-                  <Select value={dispatchMeta.urgency || "ด่วนที่สุด"} onValueChange={(v) => setDispatchMeta((p) => ({ ...p, urgency: v }))}>
-                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="ด่วนที่สุด">🔴 ด่วนที่สุด</SelectItem>
-                      <SelectItem value="ด่วนมาก">🟠 ด่วนมาก</SelectItem>
-                      <SelectItem value="ด่วน">🟡 ด่วน</SelectItem>
-                      <SelectItem value="ปกติ">⚪ ปกติ</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="md:col-span-3 space-y-1">
-                  <label className="font-semibold text-foreground">ชั้นความลับ:</label>
-                  <Select value={dispatchMeta.classification || "ลับมาก"} onValueChange={(v) => setDispatchMeta((p) => ({ ...p, classification: v }))}>
-                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="ลับที่สุด">🔴 ลับที่สุด</SelectItem>
-                      <SelectItem value="ลับมาก">🟠 ลับมาก</SelectItem>
-                      <SelectItem value="ลับ">🟡 ลับ</SelectItem>
-                      <SelectItem value="ปกปิด">⚪ ปกปิด</SelectItem>
-                      <SelectItem value="ไม่จัด">ไม่จัด</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="md:col-span-6 space-y-1">
-                  <label className="font-semibold text-foreground">ที่ของผู้ให้ข่าว (เลขที่หนังสือ):</label>
-                  <Input placeholder="เช่น กห 0482.2.372/575" value={dispatchMeta.referenceNumber || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, referenceNumber: e.target.value }))} className="h-8 text-xs" />
-                </div>
-                <div className="md:col-span-6 space-y-1">
-                  <label className="font-semibold text-foreground">จาก (หน่วยต้นสาร):</label>
-                  <Input placeholder="เช่น ผบ.พัน.ร.202 (RDF)" value={dispatchMeta.fromUnit || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, fromUnit: e.target.value }))} className="h-8 text-xs" />
-                </div>
-                <div className="md:col-span-6 space-y-1">
-                  <label className="font-semibold text-foreground">ถึง ผู้รับปฏิบัติ:</label>
-                  <Input placeholder="เช่น ผบ.ศปก.ทบ." value={dispatchMeta.toUnit || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, toUnit: e.target.value }))} className="h-8 text-xs" />
-                </div>
-                <div className="md:col-span-12 space-y-1">
-                  <label className="font-semibold text-foreground">ผู้รับทราบ (คั่นด้วย ,):</label>
-                  <Input placeholder="เช่น ศปก.ทบ., กกล.สุรนารี, พล.ร.6, ฉก.1, ร.6, ร.6 พัน.1, ร.6 พัน.2" value={dispatchMeta.infoUnits || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, infoUnits: e.target.value }))} className="h-8 text-xs" />
-                </div>
-                <div className="md:col-span-6 space-y-1">
-                  <label className="font-semibold text-foreground">ชุดปฏิบัติการ (กำลังพลที่จัด):</label>
-                  <Input placeholder="เช่น ชุดปฏิบัติการ 14 นาย" value={dispatchMeta.missionForce || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, missionForce: e.target.value }))} className="h-8 text-xs" />
-                </div>
-                <div className="md:col-span-6 space-y-1">
-                  <label className="font-semibold text-foreground">ผู้รับรองข่าว / อนุมัติ:</label>
-                  <div className="flex gap-2">
-                    <div className="w-[120px]">
-                      <AddressCombobox
-                        value={dispatchMeta.approverRank || ""}
-                        onValueChange={(val) => setDispatchMeta((p) => ({ ...p, approverRank: val }))}
-                        options={RANK_OPTIONS}
-                        placeholder="เลือกยศ..."
-                        searchPlaceholder="พิมพ์ยศ..."
-                        emptyText="ไม่พบยศ"
-                      />
-                    </div>
-                    <Input placeholder="ชื่อ-นามสกุล (เช่น วีรชาติ ภักดีสยาม)" value={dispatchMeta.approverName || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, approverName: e.target.value }))} className="h-9 flex-1 text-xs" />
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs pt-1">
+                  <div className="md:col-span-3 space-y-1">
+                    <label className="font-semibold text-foreground">ความเร่งด่วน (ผู้รับปฏิบัติ):</label>
+                    <Select value={dispatchMeta.urgency || "ด่วนที่สุด"} onValueChange={(v) => setDispatchMeta((p) => ({ ...p, urgency: v }))}>
+                      <SelectTrigger className="h-8 text-xs bg-white"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ด่วนที่สุด">🔴 ด่วนที่สุด</SelectItem>
+                        <SelectItem value="ด่วนมาก">🟠 ด่วนมาก</SelectItem>
+                        <SelectItem value="ด่วน">🟡 ด่วน</SelectItem>
+                        <SelectItem value="ปกติ">⚪ ปกติ</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
-                </div>
-                <div className="md:col-span-4 space-y-1">
-                  <label className="font-semibold text-foreground">ชื่อผู้เขียนข่าว:</label>
-                  <Input placeholder="ชื่อ-สกุล" value={dispatchMeta.writerName || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, writerName: e.target.value }))} className="h-8 text-xs" />
-                </div>
-                <div className="md:col-span-4 space-y-1">
-                  <label className="font-semibold text-foreground">หน่วยผู้เขียน:</label>
-                  <Input placeholder="เช่น ร้อย.ซกร.พัน.ร.202" value={dispatchMeta.writerUnit || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, writerUnit: e.target.value }))} className="h-8 text-xs" />
-                </div>
-                <div className="md:col-span-4 space-y-1">
-                  <label className="font-semibold text-foreground">โทร.ผู้เขียน:</label>
-                  <Input placeholder="เช่น 08x-xxx-xxxx" value={dispatchMeta.writerPhone || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, writerPhone: e.target.value }))} className="h-8 text-xs" />
-                </div>
-                {/* KP3 Commander fields */}
-                <div className="md:col-span-12 pt-1">
-                  <p className="text-xs font-bold text-foreground mb-2 flex items-center gap-1"><Shield className="h-3 w-3 text-slate-500" /> ลายเซ็นผู้บังคับบัญชา (สำหรับ กพ.๓ ฉบับสมบูรณ์)</p>
-                  <datalist id="commander-ranks-list">
-                    {MILITARY_RANKS.map((r) => (
-                      <option key={r} value={r} />
-                    ))}
-                  </datalist>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div className="space-y-1.5 p-2 bg-white/60 dark:bg-slate-900/50 rounded border border-slate-200 dark:border-slate-800">
-                      <p className="font-semibold text-[11px] text-muted-foreground">ชั้นที่ ๑ ผบ.ร้อย</p>
-                      <Input
-                        list="commander-ranks-list"
-                        placeholder="ยศ (พิมพ์ค้นหาได้)"
-                        value={dispatchMeta.commanderKP3Rank || ""}
-                        onChange={(e) => setDispatchMeta((p) => ({ ...p, commanderKP3Rank: e.target.value }))}
-                        className="h-7 text-xs"
-                      />
-                      <Input placeholder="ชื่อ-สกุล" value={dispatchMeta.commanderKP3Name || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, commanderKP3Name: e.target.value }))} className="h-7 text-xs" />
-                      <Input placeholder="ตำแหน่ง" value={dispatchMeta.commanderKP3Pos || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, commanderKP3Pos: e.target.value }))} className="h-7 text-xs" />
-                    </div>
-                    <div className="space-y-1.5 p-2 bg-white/60 dark:bg-slate-900/50 rounded border border-slate-200 dark:border-slate-800">
-                      <p className="font-semibold text-[11px] text-muted-foreground">ชั้นที่ ๒ ผบ.พัน</p>
-                      <Input
-                        list="commander-ranks-list"
-                        placeholder="ยศ (พิมพ์ค้นหาได้)"
-                        value={dispatchMeta.commander2KP3Rank || ""}
-                        onChange={(e) => setDispatchMeta((p) => ({ ...p, commander2KP3Rank: e.target.value }))}
-                        className="h-7 text-xs"
-                      />
-                      <Input placeholder="ชื่อ-สกุล" value={dispatchMeta.commander2KP3Name || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, commander2KP3Name: e.target.value }))} className="h-7 text-xs" />
-                      <Input placeholder="ตำแหน่ง" value={dispatchMeta.commander2KP3Pos || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, commander2KP3Pos: e.target.value }))} className="h-7 text-xs" />
-                    </div>
-                    <div className="space-y-1.5 p-2 bg-white/60 dark:bg-slate-900/50 rounded border border-slate-200 dark:border-slate-800">
-                      <p className="font-semibold text-[11px] text-muted-foreground">ชั้นที่ ๓ ผบ.ฉก.</p>
-                      <Input
-                        list="commander-ranks-list"
-                        placeholder="ยศ (พิมพ์ค้นหาได้)"
-                        value={dispatchMeta.commander3KP3Rank || ""}
-                        onChange={(e) => setDispatchMeta((p) => ({ ...p, commander3KP3Rank: e.target.value }))}
-                        className="h-7 text-xs"
-                      />
-                      <Input placeholder="ชื่อ-สกุล" value={dispatchMeta.commander3KP3Name || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, commander3KP3Name: e.target.value }))} className="h-7 text-xs" />
-                      <Input placeholder="ตำแหน่ง" value={dispatchMeta.commander3KP3Pos || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, commander3KP3Pos: e.target.value }))} className="h-7 text-xs" />
+                  <div className="md:col-span-3 space-y-1">
+                    <label className="font-semibold text-foreground">ความเร่งด่วน (ผู้รับทราบ):</label>
+                    <Select value={dispatchMeta.infoUrgency || "ด่วน"} onValueChange={(v) => setDispatchMeta((p) => ({ ...p, infoUrgency: v }))}>
+                      <SelectTrigger className="h-8 text-xs bg-white"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ด่วนที่สุด">🔴 ด่วนที่สุด</SelectItem>
+                        <SelectItem value="ด่วนมาก">🟠 ด่วนมาก</SelectItem>
+                        <SelectItem value="ด่วน">🟡 ด่วน</SelectItem>
+                        <SelectItem value="ปกติ">⚪ ปกติ</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="md:col-span-3 space-y-1">
+                    <label className="font-semibold text-foreground">ประเภทเอกสาร / ชั้นความลับ:</label>
+                    <Select value={dispatchMeta.classification || "ลับมาก"} onValueChange={(v) => setDispatchMeta((p) => ({ ...p, classification: v }))}>
+                      <SelectTrigger className="h-8 text-xs bg-white"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ลับที่สุด">🔴 ลับที่สุด</SelectItem>
+                        <SelectItem value="ลับมาก">🟠 ลับมาก</SelectItem>
+                        <SelectItem value="ลับ">🟡 ลับ</SelectItem>
+                        <SelectItem value="ปกปิด">⚪ ปกปิด</SelectItem>
+                        <SelectItem value="ไม่จัด">ไม่จัด</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="md:col-span-3 space-y-1">
+                    <label className="font-semibold text-foreground">เลขที่แบบฟอร์ม (มุมขวาบน):</label>
+                    <Input placeholder="เช่น ๐๐๑/๖๙" value={dispatchMeta.formNumber || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, formNumber: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
+
+                  <div className="md:col-span-4 space-y-1">
+                    <label className="font-semibold text-foreground">ที่ของผู้ให้ข่าว (ที่ กห ...):</label>
+                    <Input placeholder="เช่น กห 0482.2.372/575" value={dispatchMeta.referenceNumber || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, referenceNumber: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
+                  <div className="md:col-span-4 space-y-1">
+                    <label className="font-semibold text-foreground">จาก (หน่วยต้นสาร):</label>
+                    <Input placeholder="เช่น กพ.ทบ. หรือ ผบ.พัน.ร.202 (RDF)" value={dispatchMeta.fromUnit || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, fromUnit: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
+                  <div className="md:col-span-4 space-y-1">
+                    <label className="font-semibold text-foreground">ผู้รับปฏิบัติ:</label>
+                    <Input placeholder="เช่น ผบ.ศปก.ทบ." value={dispatchMeta.toUnit || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, toUnit: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
+
+                  <div className="md:col-span-8 space-y-1">
+                    <label className="font-semibold text-foreground">ผู้รับทราบ (คั่นด้วย ,):</label>
+                    <Input placeholder="เช่น ศปก.ทบ., กกล.สุรนารี, พล.ร.6, ฉก.1, ร.6, ร.6 พัน.1, ร.6 พัน.2" value={dispatchMeta.infoUnits || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, infoUnits: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
+                  <div className="md:col-span-2 space-y-1">
+                    <label className="font-semibold text-foreground">หมู่/คำ:</label>
+                    <Input placeholder="เช่น ๑๒๐" value={dispatchMeta.wordGroupCount || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, wordGroupCount: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
+                  <div className="md:col-span-2 space-y-1">
+                    <label className="font-semibold text-foreground">คำแนะนำ:</label>
+                    <Input placeholder="ระบุคำแนะนำ (ถ้ามี)" value={dispatchMeta.instructions || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, instructions: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
+
+                  <div className="md:col-span-4 space-y-1">
+                    <label className="font-semibold text-foreground">ชุดปฏิบัติการ (กำลังพลที่จัด):</label>
+                    <Input placeholder="เช่น ชุดปฏิบัติการ 14 นาย" value={dispatchMeta.missionForce || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, missionForce: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
+                  <div className="md:col-span-3 space-y-1">
+                    <label className="font-semibold text-foreground">อ้างถึงข่าว:</label>
+                    <Input placeholder="เลขที่ข่าวอ้างอิง (ถ้ามี)" value={dispatchMeta.refNews || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, refNews: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
+                  <div className="md:col-span-5 space-y-1">
+                    <label className="font-semibold text-foreground">นายทหารผู้อนุมัติข่าว (รับรองว่าเป็นข่าวราชการ):</label>
+                    <div className="flex gap-2">
+                      <div className="w-[120px]">
+                        <AddressCombobox
+                          value={dispatchMeta.approverRank || ""}
+                          onValueChange={(val) => setDispatchMeta((p) => ({ ...p, approverRank: val }))}
+                          options={RANK_OPTIONS}
+                          placeholder="เลือกยศ..."
+                          searchPlaceholder="พิมพ์ยศ..."
+                          emptyText="ไม่พบยศ"
+                        />
+                      </div>
+                      <Input placeholder="ชื่อ-นามสกุล (เช่น วีรชาติ ภักดีสยาม)" value={dispatchMeta.approverName || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, approverName: e.target.value }))} className="h-9 flex-1 text-xs bg-white" />
                     </div>
                   </div>
+
+                  <div className="md:col-span-3 space-y-1">
+                    <label className="font-semibold text-foreground">ชื่อผู้เขียนข่าว:</label>
+                    <Input placeholder="ยศ ชื่อ-สกุล" value={dispatchMeta.writerName || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, writerName: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
+                  <div className="md:col-span-3 space-y-1">
+                    <label className="font-semibold text-foreground">หน่วยผู้เขียนข่าว:</label>
+                    <Input placeholder="เช่น กพ.ทบ. / ร้อย.ซกร.พัน.ร.202" value={dispatchMeta.writerUnit || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, writerUnit: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
+                  <div className="md:col-span-3 space-y-1">
+                    <label className="font-semibold text-foreground">โทร. (มือถือ/สำนักงาน):</label>
+                    <Input placeholder="เช่น 08x-xxx-xxxx" value={dispatchMeta.writerPhone || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, writerPhone: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
+                  <div className="md:col-span-3 space-y-1">
+                    <label className="font-semibold text-foreground">โทร.ทบ.:</label>
+                    <Input placeholder="เช่น 97xxx" value={dispatchMeta.writerRtaPhone || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, writerRtaPhone: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
+
+                  {/* KP3 Commander fields */}
+                  <div className="md:col-span-12 pt-1">
+                    <p className="text-xs font-bold text-foreground mb-2 flex items-center gap-1"><Shield className="h-3 w-3 text-slate-500" /> ลายเซ็นผู้บังคับบัญชา (สำหรับ กพ.๓ ฉบับสมบูรณ์)</p>
+                    <datalist id="commander-ranks-list">
+                      {MILITARY_RANKS.map((r) => (
+                        <option key={r} value={r} />
+                      ))}
+                    </datalist>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div className="space-y-1.5 p-2 bg-white rounded border border-slate-200">
+                        <p className="font-semibold text-[11px] text-muted-foreground">ชั้นที่ ๑ ผบ.ร้อย</p>
+                        <Input
+                          list="commander-ranks-list"
+                          placeholder="ยศ (พิมพ์ค้นหาได้)"
+                          value={dispatchMeta.commanderKP3Rank || ""}
+                          onChange={(e) => setDispatchMeta((p) => ({ ...p, commanderKP3Rank: e.target.value }))}
+                          className="h-7 text-xs"
+                        />
+                        <Input placeholder="ชื่อ-สกุล" value={dispatchMeta.commanderKP3Name || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, commanderKP3Name: e.target.value }))} className="h-7 text-xs" />
+                        <Input placeholder="ตำแหน่ง" value={dispatchMeta.commanderKP3Pos || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, commanderKP3Pos: e.target.value }))} className="h-7 text-xs" />
+                      </div>
+                      <div className="space-y-1.5 p-2 bg-white rounded border border-slate-200">
+                        <p className="font-semibold text-[11px] text-muted-foreground">ชั้นที่ ๒ ผบ.พัน</p>
+                        <Input
+                          list="commander-ranks-list"
+                          placeholder="ยศ (พิมพ์ค้นหาได้)"
+                          value={dispatchMeta.commander2KP3Rank || ""}
+                          onChange={(e) => setDispatchMeta((p) => ({ ...p, commander2KP3Rank: e.target.value }))}
+                          className="h-7 text-xs"
+                        />
+                        <Input placeholder="ชื่อ-สกุล" value={dispatchMeta.commander2KP3Name || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, commander2KP3Name: e.target.value }))} className="h-7 text-xs" />
+                        <Input placeholder="ตำแหน่ง" value={dispatchMeta.commander2KP3Pos || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, commander2KP3Pos: e.target.value }))} className="h-7 text-xs" />
+                      </div>
+                      <div className="space-y-1.5 p-2 bg-white rounded border border-slate-200">
+                        <p className="font-semibold text-[11px] text-muted-foreground">ชั้นที่ ๓ ผบ.ฉก.</p>
+                        <Input
+                          list="commander-ranks-list"
+                          placeholder="ยศ (พิมพ์ค้นหาได้)"
+                          value={dispatchMeta.commander3KP3Rank || ""}
+                          onChange={(e) => setDispatchMeta((p) => ({ ...p, commander3KP3Rank: e.target.value }))}
+                          className="h-7 text-xs"
+                        />
+                        <Input placeholder="ชื่อ-สกุล" value={dispatchMeta.commander3KP3Name || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, commander3KP3Name: e.target.value }))} className="h-7 text-xs" />
+                        <Input placeholder="ตำแหน่ง" value={dispatchMeta.commander3KP3Pos || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, commander3KP3Pos: e.target.value }))} className="h-7 text-xs" />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="md:col-span-12 space-y-1">
+                    <label className="font-semibold text-foreground">ความเสียหายยุทโธปกรณ์ (กพ.๓):</label>
+                    <Input placeholder="เช่น รถยนต์ทหาร 1 คัน สภาพเสียหายทั้งคัน, อาวุธปืน M16A1 จำนวน 1 กระบอก" value={dispatchMeta.equipmentDamage || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, equipmentDamage: e.target.value }))} className="h-8 text-xs bg-white" />
+                  </div>
                 </div>
-                <div className="md:col-span-12 space-y-1">
-                  <label className="font-semibold text-foreground">ความเสียหายยุทโธปกรณ์ (กพ.๓):</label>
-                  <Input placeholder="เช่น รถยนต์ทหาร 1 คัน สภาพเสียหายทั้งคัน, อาวุธปืน M16A1 จำนวน 1 กระบอก" value={dispatchMeta.equipmentDamage || ""} onChange={(e) => setDispatchMeta((p) => ({ ...p, equipmentDamage: e.target.value }))} className="h-8 text-xs" />
-                </div>
-              </div>
+
+                {/* Live Real-Time A4 KP.4 Preview (แบบ สส.๖ / ทบ.๔๖๓-๐๐๗) */}
+                {showKp4LivePreview && (
+                  <div className="pt-3 border-t border-teal-200">
+                    <Kp4SignalMessagePreview
+                      report={{
+                        incidentDate: form.incidentDate,
+                        incidentTime: form.incidentTime,
+                        mgrsCoordinate: form.mgrsCoordinate,
+                        village: form.village,
+                        houseNo: form.houseNo,
+                        road: form.road,
+                        subdistrict: form.subdistrict,
+                        district: form.district,
+                        province: form.province,
+                        eventSummary: form.eventSummary,
+                        behaviorSummary: form.behaviorSummary,
+                        engagementBehavior: form.engagementBehavior,
+                        enemyAction: form.enemyAction,
+                        casualties: formCasualties,
+                      }}
+                      dispatchMeta={dispatchMeta}
+                      onSaveDraft={() => submit(true)}
+                      saving={saving}
+                      compactToolbar
+                    />
+                  </div>
+                )}
+              </>
             )}
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t">
+          {/* Action Buttons (Mobile Responsive) */}
+          <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-end gap-2 pt-3 border-t">
             {editingId && (
-              <Button type="button" variant="outline" onClick={resetForm} className="text-xs h-9">
+              <Button type="button" variant="outline" onClick={resetForm} className="text-xs h-9 w-full sm:w-auto">
                 ยกเลิกการแก้ไข
               </Button>
             )}
@@ -1835,23 +2030,34 @@ export function LossIncidentReportTable() {
               type="button"
               variant="outline"
               onClick={resetForm}
-              className="text-xs h-9"
+              className="text-xs h-9 w-full sm:w-auto"
               disabled={saving}
             >
               ล้างฟอร์ม
             </Button>
             <Button
               type="button"
-              onClick={submit}
+              variant="outline"
+              onClick={() => submit(true)}
               disabled={saving}
-              className="bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs h-9 px-6 shadow-sm flex items-center gap-1.5"
+              className="border-amber-500 text-amber-800 bg-amber-50 hover:bg-amber-100 font-semibold text-xs h-9 px-4 w-full sm:w-auto flex items-center justify-center gap-1.5"
+              title="บันทึกเป็นฉบับร่างไว้ก่อน เพื่อรอข้อมูลครบถ้วน (ยังไม่ส่งแจ้งเตือน Telegram/LINE)"
+            >
+              <FileText className="h-4 w-4" />
+              บันทึกร่าง (รอข้อมูลครบถ้วน)
+            </Button>
+            <Button
+              type="button"
+              onClick={() => submit(false)}
+              disabled={saving}
+              className="bg-[#1e3a8a] hover:bg-[#172e6e] text-white font-semibold text-xs h-9 px-6 w-full sm:w-auto shadow-sm flex items-center justify-center gap-1.5"
             >
               {saving ? (
                 <>กำลังบันทึก...</>
               ) : (
                 <>
                   <CheckCircle2 className="h-4 w-4" />
-                  {editingId ? "บันทึกการแก้ไขรายงาน" : "บันทึกรายงานการสูญเสีย"}
+                  {editingId ? "บันทึกและส่งรายงานการสูญเสีย" : "ส่งรายงานการสูญเสีย"}
                 </>
               )}
             </Button>
@@ -2060,7 +2266,12 @@ export function LossIncidentReportTable() {
                           <div className="font-medium text-foreground">
                             {row.engagementBehavior}
                             <span className="text-[10px] text-muted-foreground ml-1.5">
-                              ({row.enemyAction === "ENEMY" ? "ข้าศึก" : "ไม่มีข้าศึก"})
+                              ({row.enemyAction === "ENEMY" ? "ข้าศึก" : "มิใช่ข้าศึก"})
+                              {(row.behaviorSummary || "").startsWith("[DRAFT]") && (
+                                <Badge className="ml-1.5 bg-amber-100 text-amber-800 border border-amber-300 text-[9px] px-1.5 py-0">
+                                  ฉบับร่าง (Draft)
+                                </Badge>
+                              )}
                             </span>
                           </div>
                           <div className="text-muted-foreground text-[11px] mt-0.5 line-clamp-2" title={row.eventSummary}>
@@ -2247,29 +2458,36 @@ export function LossIncidentReportTable() {
         const disC = casualties.filter((c) => c.lossType === "DISABLED").length;
 
         const firstCas = casualties[0];
+        const savedMeta = previewReport.dispatchMeta || {};
         const meta: LossReportDispatchMeta = {
-          urgency: dispatchMeta.urgency || "ด่วนที่สุด",
-          classification: dispatchMeta.classification || "ลับมาก",
-          fromUnit: dispatchMeta.fromUnit || firstCas?.fieldUnit || firstCas?.normalUnit || (previewReport.province ? `ฉก.${previewReport.province}` : "ร.6 พัน.2"),
-          toUnit: dispatchMeta.toUnit || "ผบ.ศปก.ทบ.",
-          infoUnits: dispatchMeta.infoUnits || "ศปก.ทบ., กกล.สุรนารี, พล.ร.6, ฉก.1, ร.6, ร.6 พัน.1, ร.6 พัน.2",
-          referenceNumber: dispatchMeta.referenceNumber || `กห 0482.2.372/${previewReport.id ? previewReport.id.slice(-4) : "001"}`,
-          missionForce: dispatchMeta.missionForce || `ชุดปฏิบัติการ ${totalCas > 0 ? totalCas + 8 : 10} นาย`,
-          writerName: dispatchMeta.writerName || previewReport.createdByUserName || "จ.ส.อ. สมเกียรติ มั่นคง",
-          writerUnit: dispatchMeta.writerUnit || firstCas?.normalUnit || "ฝกร.พล.ร.6",
-          writerPhone: dispatchMeta.writerPhone || "045-312-456 ต่อ 102",
-          approverRank: dispatchMeta.approverRank || "พ.อ.",
-          approverName: dispatchMeta.approverName || "วีระยุทธ สุริยะวงศ์",
-          equipmentDamage: dispatchMeta.equipmentDamage || "ไม่มีรายการยุทโธปกรณ์เสียหาย",
-          commanderKP3Name: dispatchMeta.commanderKP3Name || "เกรียงไกร ชัยชาญ",
-          commanderKP3Rank: dispatchMeta.commanderKP3Rank || "ร.อ.",
-          commanderKP3Pos: dispatchMeta.commanderKP3Pos || "ผู้บังคับกองร้อยอาวุธเบาที่ ๑",
-          commander2KP3Name: dispatchMeta.commander2KP3Name || "ชาญชัย มิ่งขวัญ",
-          commander2KP3Rank: dispatchMeta.commander2KP3Rank || "พ.ท.",
-          commander2KP3Pos: dispatchMeta.commander2KP3Pos || "ผู้บังคับกองพันทหารราบที่ ๒",
-          commander3KP3Name: dispatchMeta.commander3KP3Name || "วีระยุทธ สุริยะวงศ์",
-          commander3KP3Rank: dispatchMeta.commander3KP3Rank || "พ.อ.",
-          commander3KP3Pos: dispatchMeta.commander3KP3Pos || "ผู้บังคับหน่วยเฉพาะกิจที่ ๑",
+          urgency: savedMeta.urgency || dispatchMeta.urgency || "ด่วนที่สุด",
+          infoUrgency: savedMeta.infoUrgency || dispatchMeta.infoUrgency || "ด่วน",
+          classification: savedMeta.classification || dispatchMeta.classification || "ลับมาก",
+          fromUnit: savedMeta.fromUnit || dispatchMeta.fromUnit || firstCas?.fieldUnit || firstCas?.normalUnit || (previewReport.province ? `ฉก.${previewReport.province}` : "กพ.ทบ."),
+          toUnit: savedMeta.toUnit || dispatchMeta.toUnit || "ผบ.ศปก.ทบ.",
+          infoUnits: savedMeta.infoUnits || dispatchMeta.infoUnits || "ศปก.ทบ., กกล.สุรนารี, พล.ร.6, ฉก.1, ร.6, ร.6 พัน.1, ร.6 พัน.2",
+          referenceNumber: savedMeta.referenceNumber || dispatchMeta.referenceNumber || `กห 0482.2.372/${previewReport.id ? previewReport.id.slice(-4) : "001"}`,
+          formNumber: savedMeta.formNumber || dispatchMeta.formNumber || "",
+          instructions: savedMeta.instructions || dispatchMeta.instructions || "",
+          wordGroupCount: savedMeta.wordGroupCount || dispatchMeta.wordGroupCount || "",
+          refNews: savedMeta.refNews || dispatchMeta.refNews || "",
+          missionForce: savedMeta.missionForce || dispatchMeta.missionForce || `ชุดปฏิบัติการ ${totalCas > 0 ? totalCas + 8 : 10} นาย`,
+          writerName: savedMeta.writerName || dispatchMeta.writerName || previewReport.createdByUserName || "จ.ส.อ. สมเกียรติ มั่นคง",
+          writerUnit: savedMeta.writerUnit || dispatchMeta.writerUnit || firstCas?.normalUnit || "ฝกร.พล.ร.6",
+          writerPhone: savedMeta.writerPhone || dispatchMeta.writerPhone || "045-312-456 ต่อ 102",
+          writerRtaPhone: savedMeta.writerRtaPhone || dispatchMeta.writerRtaPhone || "",
+          approverRank: savedMeta.approverRank || dispatchMeta.approverRank || "พ.อ.",
+          approverName: savedMeta.approverName || dispatchMeta.approverName || "วีระยุทธ สุริยะวงศ์",
+          equipmentDamage: savedMeta.equipmentDamage || dispatchMeta.equipmentDamage || "ไม่มีรายการยุทโธปกรณ์เสียหาย",
+          commanderKP3Name: savedMeta.commanderKP3Name || dispatchMeta.commanderKP3Name || "เกรียงไกร ชัยชาญ",
+          commanderKP3Rank: savedMeta.commanderKP3Rank || dispatchMeta.commanderKP3Rank || "ร.อ.",
+          commanderKP3Pos: savedMeta.commanderKP3Pos || dispatchMeta.commanderKP3Pos || "ผู้บังคับกองร้อยอาวุธเบาที่ ๑",
+          commander2KP3Name: savedMeta.commander2KP3Name || dispatchMeta.commander2KP3Name || "ชาญชัย มิ่งขวัญ",
+          commander2KP3Rank: savedMeta.commander2KP3Rank || dispatchMeta.commander2KP3Rank || "พ.ท.",
+          commander2KP3Pos: savedMeta.commander2KP3Pos || dispatchMeta.commander2KP3Pos || "ผู้บังคับกองพันทหารราบที่ ๒",
+          commander3KP3Name: savedMeta.commander3KP3Name || dispatchMeta.commander3KP3Name || "วีระยุทธ สุริยะวงศ์",
+          commander3KP3Rank: savedMeta.commander3KP3Rank || dispatchMeta.commander3KP3Rank || "พ.อ.",
+          commander3KP3Pos: savedMeta.commander3KP3Pos || dispatchMeta.commander3KP3Pos || "ผู้บังคับหน่วยเฉพาะกิจที่ ๑",
         };
 
         return (
@@ -2397,8 +2615,14 @@ export function LossIncidentReportTable() {
                 </div>
               </div>
 
-              {/* A4 Paper preview area - explicit text color for dark mode compatibility */}
-              <div className="p-4 sm:p-8 bg-slate-200 dark:bg-slate-950 overflow-y-auto flex-1 print:p-0 print:bg-white print:max-h-none">
+              {/* A4 Paper preview area */}
+              <div className="p-4 sm:p-6 bg-slate-200 overflow-y-auto flex-1 print:p-0 print:bg-white print:max-h-none">
+                {previewModal.template === "KP4" ? (
+                  <Kp4SignalMessagePreview
+                    report={{ ...previewReport, casualties }}
+                    dispatchMeta={meta}
+                  />
+                ) : (
                 <div
                   className="bg-white text-slate-900 shadow-2xl mx-auto rounded-sm print:shadow-none print:m-0 print:p-0"
                   style={{
@@ -2412,514 +2636,8 @@ export function LossIncidentReportTable() {
                     boxSizing: "border-box",
                   }}
                 >
-                  {previewModal.template === "KP4" ? (
-                    // ─── KP4 / สส.2 Template ─────────────────────────────────
-                    <div style={{ color: "#0f172a" }}>
-                      <div
-                        style={{
-                          textAlign: "center",
-                          fontWeight: "bold",
-                          fontSize: "22pt",
-                          marginBottom: 2,
-                          color: "#0f172a",
-                        }}
-                      >
-                        กระดาษเขียนข่าว
-                      </div>
-                      <div
-                        style={{
-                          textAlign: "center",
-                          fontSize: "16pt",
-                          marginBottom: 10,
-                          color: "#334155",
-                        }}
-                      >
-                        แบบ สส.๒
-                      </div>
+                  {/* KP3 Full Official Template */}
 
-                      {/* Header table */}
-                      <table
-                        style={{
-                          width: "100%",
-                          borderCollapse: "collapse",
-                          marginBottom: 10,
-                          border: "1.5px solid #334155",
-                          fontSize: "12pt",
-                          color: "#0f172a",
-                        }}
-                      >
-                        <tbody>
-                          <tr style={{ background: "#f1f5f9", textAlign: "center" }}>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "4px 8px",
-                                fontWeight: "bold",
-                                width: "25%",
-                              }}
-                            >
-                              ความเร่งด่วน
-                              <br />
-                              ผู้รับปฏิบัติ
-                            </td>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "4px 8px",
-                                fontWeight: "bold",
-                                width: "25%",
-                              }}
-                            >
-                              ความเร่งด่วน
-                              <br />
-                              ผู้รับทราบ
-                            </td>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "4px 8px",
-                                fontWeight: "bold",
-                                width: "22%",
-                              }}
-                            >
-                              หมู่ วัน/เวลา
-                            </td>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "4px 8px",
-                                fontWeight: "bold",
-                                width: "28%",
-                              }}
-                            >
-                              คำแนะนำ
-                            </td>
-                          </tr>
-                          <tr style={{ height: 50 }}>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "4px 8px",
-                                textAlign: "center",
-                              }}
-                            >
-                              <span
-                                style={{
-                                  color: "#b91c1c",
-                                  fontWeight: "bold",
-                                  fontSize: "20pt",
-                                }}
-                              >
-                                {meta.urgency || "ด่วนที่สุด"}
-                              </span>
-                            </td>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "4px 8px",
-                                textAlign: "center",
-                                fontWeight: "bold",
-                              }}
-                            >
-                              ด่วน
-                            </td>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "4px 8px",
-                                fontSize: "11pt",
-                                textAlign: "center",
-                              }}
-                            >
-                              {previewReport.incidentTime} น.
-                              <br />
-                              {dateStr}
-                            </td>
-                            <td style={{ border: "1px solid #475569", padding: "4px 8px" }}></td>
-                          </tr>
-                        </tbody>
-                      </table>
-
-                      <table
-                        style={{
-                          width: "100%",
-                          borderCollapse: "collapse",
-                          marginBottom: 14,
-                          border: "1.5px solid #334155",
-                          fontSize: "12pt",
-                          color: "#0f172a",
-                        }}
-                      >
-                        <tbody>
-                          <tr>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "3px 8px",
-                                fontWeight: "bold",
-                                width: "16%",
-                                background: "#f8fafc",
-                              }}
-                            >
-                              จาก
-                            </td>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "3px 8px",
-                              }}
-                              colSpan={3}
-                            >
-                              {meta.fromUnit || "หน่วยเฉพาะกิจในพื้นที่"}
-                            </td>
-                          </tr>
-                          <tr>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "3px 8px",
-                                fontWeight: "bold",
-                                background: "#f8fafc",
-                              }}
-                              rowSpan={2}
-                            >
-                              ถึง
-                            </td>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "3px 8px",
-                                fontWeight: "bold",
-                                width: "18%",
-                                background: "#f8fafc",
-                              }}
-                            >
-                              ผู้รับปฏิบัติ
-                            </td>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "3px 8px",
-                              }}
-                              colSpan={2}
-                            >
-                              {meta.toUnit || "ผบ.ศปก.ทบ."}
-                            </td>
-                          </tr>
-                          <tr>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "3px 8px",
-                                fontWeight: "bold",
-                                background: "#f8fafc",
-                              }}
-                            >
-                              ผู้รับทราบ
-                            </td>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "3px 8px",
-                                fontSize: "11pt",
-                              }}
-                              colSpan={2}
-                            >
-                              {meta.infoUnits || "-"}
-                            </td>
-                          </tr>
-                          <tr>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "3px 8px",
-                                fontWeight: "bold",
-                                background: "#f8fafc",
-                              }}
-                            >
-                              หมู่คำ
-                            </td>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "3px 8px",
-                              }}
-                              colSpan={3}
-                            >
-                              ประเภทเอกสาร {meta.classification || "ลับมาก"}
-                            </td>
-                          </tr>
-                          <tr>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "3px 8px",
-                                fontWeight: "bold",
-                                background: "#f8fafc",
-                              }}
-                            >
-                              ที่ผู้ให้ข่าว
-                            </td>
-                            <td
-                              style={{
-                                border: "1px solid #475569",
-                                padding: "3px 8px",
-                              }}
-                              colSpan={3}
-                            >
-                              {meta.referenceNumber || `กห ${previewReport.id.slice(-6)}`}
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
-
-                      <div
-                        style={{
-                          textAlign: "center",
-                          fontWeight: "bold",
-                          fontSize: "16pt",
-                          margin: "12px 0 8px",
-                          color: "#0f172a",
-                        }}
-                      >
-                        รายงานการสูญเสีย (กพ.๔)
-                      </div>
-
-                      {/* Body content */}
-                      <p
-                        style={{
-                          margin: "0 0 6px",
-                          textIndent: "2.5em",
-                          textAlign: "justify",
-                          color: "#0f172a",
-                        }}
-                      >
-                        ๑. เมื่อ {previewReport.incidentTime} น. {dateStr} โดย {meta.fromUnit || previewReport.mgrsCoordinate} ได้จัดกำลัง {meta.missionForce || `ชุดปฏิบัติการ ${totalCas + 8} นาย`} ทำการ{previewReport.engagementBehavior} บริเวณ {loc || previewReport.mgrsCoordinate} พิกัด MGRS: {previewReport.mgrsCoordinate}&nbsp;
-                        {previewReport.enemyAction === "ENEMY"
-                          ? "ถูกฝ่ายตรงข้าม / ข้าศึก ใช้อาวุธลอบโจมตี"
-                          : "เกิดเหตุการณ์ขณะปฏิบัติหน้าที่ราชการ"}{" "}
-                        ทำให้มีกำลังพลสูญเสียรวม {totalCas} นาย
-                        {deadC > 0 ? ` (เสียชีวิต ${deadC} นาย` : ""}
-                        {injC > 0 ? `${deadC > 0 ? ", " : " ("}บาดเจ็บ ${injC} นาย` : ""}
-                        {disC > 0 ? `${deadC > 0 || injC > 0 ? ", " : " ("}พิการ ${disC} นาย` : ""}
-                        {deadC > 0 || injC > 0 || disC > 0 ? ")" : ""} ดังนี้
-                      </p>
-
-                      {casualties.length === 0 ? (
-                        <div style={{ paddingLeft: "2.5em", color: "#64748b", fontStyle: "italic" }}>
-                          - อยู่ระหว่างการรวบรวมรายนามกำลังพล -
-                        </div>
-                      ) : (
-                        casualties.map((c, idx) => {
-                          const lossMap: Record<string, string> = {
-                            DECEASED: "เสียชีวิต",
-                            INJURED: "บาดเจ็บ",
-                            DISABLED: "พิการทุพพลภาพ",
-                          };
-                          const lossLabel = lossMap[c.lossType] || c.lossType;
-                          return (
-                            <div
-                              key={c.id || idx}
-                              style={{
-                                margin: "6px 0",
-                                paddingLeft: "2.5em",
-                                color: "#0f172a",
-                              }}
-                            >
-                              <p style={{ margin: "0 0 2px" }}>
-                                <strong>
-                                  ๑.{idx + 1} {c.rankAbbr} {c.fullName}
-                                </strong>{" "}
-                                หมายเลขประจำตัวทหาร {c.militaryId || "-"}
-                                {c.citizenId ? ` หมายเลขประจำตัวประชาชน ${c.citizenId}` : ""}
-                                {c.bloodGroup ? (
-                                  <>
-                                    {" "}
-                                    กรุ๊ปเลือด <strong>{c.bloodGroup}</strong>
-                                  </>
-                                ) : (
-                                  ""
-                                )}
-                              </p>
-                              <p style={{ margin: "0 0 2px", paddingLeft: "1.5em" }}>
-                                <strong>ตำแหน่งปกติ</strong> {c.normalPosition || c.unit || "-"}
-                                &nbsp;&nbsp;
-                                <strong>สังกัด</strong> {c.normalUnit || c.unit || "-"}
-                              </p>
-                              {(c.fieldPosition || c.fieldUnit) && (
-                                <p style={{ margin: "0 0 2px", paddingLeft: "1.5em" }}>
-                                  <strong>ตำแหน่งในสนาม</strong> {c.fieldPosition || "-"}&nbsp;&nbsp;
-                                  <strong>หน่วย</strong> {c.fieldUnit || "-"}
-                                </p>
-                              )}
-                              {c.salaryLevel && (
-                                <p style={{ margin: "0 0 2px", paddingLeft: "1.5em" }}>
-                                  รับเงินเดือน{c.salaryLevel}
-                                  {c.salaryAmount
-                                    ? ` (${c.salaryAmount.toLocaleString("th-TH")} บาท)`
-                                    : ""}
-                                </p>
-                              )}
-                              <p style={{ margin: "0", paddingLeft: "1.5em" }}>
-                                <span
-                                  style={{
-                                    color:
-                                      c.lossType === "DECEASED"
-                                        ? "#0f172a"
-                                        : c.lossType === "DISABLED"
-                                        ? "#b91c1c"
-                                        : "#15803d",
-                                    fontWeight: "bold",
-                                  }}
-                                >
-                                  {lossLabel}
-                                </span>
-                                {c.lossSeverity ? ` (${c.lossSeverity})` : ""}
-                                {c.injuryDetails ? `  ${c.injuryDetails}` : ""}
-                                {c.hospital
-                                  ? `  ปัจจุบัน นำส่ง รพ.${c.hospital}`
-                                  : c.lossType === "DECEASED"
-                                  ? "  เสียชีวิตในที่เกิดเหตุ"
-                                  : ""}
-                              </p>
-                            </div>
-                          );
-                        })
-                      )}
-
-                      {previewReport.eventSummary && (
-                        <p
-                          style={{
-                            margin: "10px 0 4px",
-                            textIndent: "2.5em",
-                            textAlign: "justify",
-                            color: "#0f172a",
-                          }}
-                        >
-                          ๒. {previewReport.eventSummary}
-                        </p>
-                      )}
-
-                      {previewReport.behaviorSummary && (
-                        <p
-                          style={{
-                            margin: "4px 0",
-                            textIndent: "2.5em",
-                            textAlign: "justify",
-                            color: "#0f172a",
-                          }}
-                        >
-                          ๓. {previewReport.behaviorSummary}
-                        </p>
-                      )}
-
-                      {/* Signature */}
-                      <div
-                        style={{
-                          marginTop: 24,
-                          display: "grid",
-                          gridTemplateColumns: "1fr 1fr",
-                          gap: 16,
-                          fontSize: "12pt",
-                          color: "#0f172a",
-                        }}
-                      >
-                        <div>
-                          <div>ชื่อผู้เขียนข่าว {meta.writerName || "................................."}</div>
-                          <div>หน่วย {meta.writerUnit || "................................."}</div>
-                          <div>โทร {meta.writerPhone || "................................."}</div>
-                        </div>
-                        <div style={{ textAlign: "right" }}>
-                          <div>ลงชื่อ .................................................</div>
-                          <div>
-                            ({meta.approverRank || ".............."}{" "}
-                            {meta.approverName || "........................................"})
-                          </div>
-                          <div style={{ color: "#475569" }}>ผู้รับรองข่าว</div>
-                        </div>
-                      </div>
-
-                      {/* Comms table */}
-                      <table
-                        style={{
-                          width: "100%",
-                          borderCollapse: "collapse",
-                          marginTop: 20,
-                          border: "1px solid #475569",
-                          fontSize: "10pt",
-                          color: "#0f172a",
-                        }}
-                      >
-                        <thead>
-                          <tr style={{ background: "#f1f5f9" }}>
-                            <th
-                              rowSpan={2}
-                              style={{ border: "1px solid #475569", padding: "3px 6px" }}
-                            >
-                              สถานภาพ
-                            </th>
-                            <th
-                              colSpan={4}
-                              style={{ border: "1px solid #475569", padding: "3px 6px" }}
-                            >
-                              อ้างถึงข่าว
-                            </th>
-                            <th
-                              colSpan={4}
-                              style={{ border: "1px solid #475569", padding: "3px 6px" }}
-                            >
-                              ชื่อผู้เขียนข่าว
-                            </th>
-                          </tr>
-                          <tr style={{ background: "#f1f5f9" }}>
-                            {[
-                              "วันที่",
-                              "เวลา",
-                              "เครื่องสื่อสาร",
-                              "ชื่อพนักงาน",
-                              "วันที่",
-                              "เวลา",
-                              "เครื่องสื่อสาร",
-                              "ชื่อพนักงาน",
-                            ].map((h, i) => (
-                              <th
-                                key={i}
-                                style={{ border: "1px solid #475569", padding: "2px 4px" }}
-                              >
-                                {h}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {["รับเมื่อ", "ส่งเสร็จ"].map((label) => (
-                            <tr key={label} style={{ height: 32 }}>
-                              <td
-                                style={{
-                                  border: "1px solid #475569",
-                                  padding: "2px 6px",
-                                  background: "#f8fafc",
-                                  fontWeight: "bold",
-                                  textAlign: "center",
-                                }}
-                              >
-                                {label}
-                              </td>
-                              {Array(8)
-                                .fill(null)
-                                .map((_, i) => (
-                                  <td
-                                    key={i}
-                                    style={{ border: "1px solid #475569", padding: "2px 4px" }}
-                                  ></td>
-                                ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    // ─── KP3 Full Official Template ──────────────────────────
                     <div style={{ color: "#0f172a" }}>
                       <div
                         style={{
@@ -2974,7 +2692,7 @@ export function LossIncidentReportTable() {
                               "การกระทำโดย",
                               previewReport.enemyAction === "ENEMY"
                                 ? "ฝ่ายตรงข้าม / ข้าศึก"
-                                : "ไม่มีข้าศึก (อุบัติเหตุ)",
+                                : "มิใช่ข้าศึก (อุบัติเหตุ)",
                             ],
                             [
                               "ยอดกำลังพลสูญเสียรวม",
@@ -3365,8 +3083,8 @@ export function LossIncidentReportTable() {
                         </tbody>
                       </table>
                     </div>
-                  )}
                 </div>
+                )}
               </div>
             </div>
           </div>

@@ -1,10 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CitizenService } from "@/core/use-cases/citizens/CitizenService";
+import { authorizeRoles } from "@/infrastructure/auth/rbac-guard";
+import { Role } from "@/core/domain/value-objects/enums";
 
 const citizenService = new CitizenService();
 
 export async function GET(req: NextRequest) {
   try {
+    const auth = await authorizeRoles(
+      [Role.SUPERADMIN, Role.ADMIN, Role.COMMANDER, Role.STAFF, Role.AUDITOR, Role.READONLY],
+      req
+    );
+    if (!auth.authorized) return auth.response!;
+
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search") || undefined;
     const province = searchParams.get("province") || undefined;
@@ -31,6 +39,12 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await authorizeRoles(
+      [Role.SUPERADMIN, Role.ADMIN, Role.COMMANDER, Role.STAFF],
+      req
+    );
+    if (!auth.authorized) return auth.response!;
+
     const body = await req.json();
     const created = await citizenService.createCitizen(body);
 

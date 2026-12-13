@@ -41,10 +41,34 @@ import {
   ChevronsRight,
   LayoutList,
   LayoutGrid,
+  Home,
+  Camera,
+  Briefcase,
+  Wallet,
+  GitBranch,
 } from "lucide-react";
 import Link from "next/link";
 import { toThaiDateParts, formatThaiBE } from "@/presentation/lib/military-date-utils";
 import { formatNationalId } from "../../lib/utils";
+import { ExtendedFamilySection } from "./ExtendedFamilySection";
+import { PersonnelSearchAutocomplete } from "@/presentation/components/ui/PersonnelSearchAutocomplete";
+import {
+  ExtendedFamilyProfile,
+  EDUCATION_OPTIONS,
+  HOUSING_STATUS_LABELS,
+  RELATION_LABELS,
+} from "@/core/domain/entities/ExtendedFamily";
+
+const EMPTY_EXTENDED_FAMILY: ExtendedFamilyProfile = {
+  father: null,
+  mother: null,
+  siblings: [],
+  spouseExtra: {},
+  childrenExtra: [],
+  housingStatus: "OWNED",
+  housingConditionNote: "",
+  housePhotos: [],
+};
 
 export interface ChildFormState {
   nationalId: string;
@@ -60,6 +84,8 @@ export interface ChildFormState {
   isAlive: boolean;
   isStudying: boolean;
   educationLevel: string;
+  occupation?: string;
+  monthlyIncome?: number;
   phone: string;
   scholarshipEligible: boolean;
   annualScholarship: number;
@@ -78,6 +104,9 @@ export interface SpouseFormState {
   isAlive: boolean;
   isLegallyMarried: boolean;
   marriageCertNumber: string;
+  educationLevel?: string;
+  occupation?: string;
+  monthlyIncome?: number;
   phone: string;
   address: string;
   bankName: string;
@@ -184,6 +213,9 @@ export function FamilyTable() {
   // Children State
   const [childrenList, setChildrenList] = useState<ChildFormState[]>([]);
 
+  // Extended Family State (Father, Mother, Siblings, Education/Occupation/Income, House Photos)
+  const [extendedFamily, setExtendedFamily] = useState<ExtendedFamilyProfile>(EMPTY_EXTENDED_FAMILY);
+
   // Auto-calculate spouse age & ISO dateOfBirth from Thai date parts
   useEffect(() => {
     if (!isModalOpen || !spouseData.hasSpouse) return;
@@ -260,6 +292,8 @@ export function FamilyTable() {
       const calculatedAge = bParts ? calcAgeFromBE(bDay, bMonth, bYear) : (p.spouse.age || 35);
       const isoDate = thaiDateToISO(bDay, bMonth, bYear);
 
+      const extSpouse = p.extendedFamily?.spouseExtra || {};
+      const spouseAny = p.spouse as any;
       setSpouseData({
         hasSpouse: true,
         nationalId: p.spouse.nationalId || "",
@@ -268,11 +302,14 @@ export function FamilyTable() {
         lastName: lName,
         dateOfBirth: isoDate,
         age: calculatedAge,
-        isAlive: true,
+        isAlive: spouseAny.isAlive ?? true,
         isLegallyMarried: p.spouse.isLegallyMarried ?? true,
-        marriageCertNumber: "",
+        marriageCertNumber: spouseAny.marriageCertNumber || "",
+        educationLevel: extSpouse.educationLevel || spouseAny.educationLevel || "",
+        occupation: extSpouse.occupation || "",
+        monthlyIncome: extSpouse.monthlyIncome || 0,
         phone: p.spouse.phone || "",
-        address: "",
+        address: spouseAny.address || "",
         bankName: p.spouse.bankName || "กรุงไทย",
         bankAccountNumber: p.spouse.bankAccountNumber || "",
         hasPensionRights: p.spouse.hasPensionRights ?? true,
@@ -306,11 +343,13 @@ export function FamilyTable() {
     // Populate Children (โควตารวมบุตรชอบด้วยกฎหมาย 25% ทศนิยม 2 หลัก)
     if (p.children && p.children.length > 0) {
       const defaultChildShare = Math.round((25 / p.children.length) * 100) / 100;
-      const mapped = p.children.map((c) => {
+      const mapped = p.children.map((c, idx) => {
         const parts = (c.fullName || "").trim().split(" ");
         const title = parts[0] || "ด.ช.";
         const fName = parts[1] || "";
         const lName = parts.slice(2).join(" ") || "";
+        const childExtra = p.extendedFamily?.childrenExtra?.[idx] || {};
+        const childAny = c as any;
         
         const bParts = toThaiDateParts(c.dateOfBirth);
         const defaultYearBE = c.age ? currentBE - c.age : currentBE - 8;
@@ -346,10 +385,12 @@ export function FamilyTable() {
           birthMonth: bMonth,
           birthYearBE: bYear,
           age: calculatedAge,
-          isAlive: true,
+          isAlive: childAny.isAlive ?? true,
           isStudying: c.isStudying ?? true,
           educationLevel: c.educationLevel || "PRIMARY",
-          phone: "",
+          occupation: childExtra.occupation || "",
+          monthlyIncome: childExtra.monthlyIncome || 0,
+          phone: childAny.phone || "",
           scholarshipEligible: c.isStudying ?? true,
           annualScholarship: c.educationLevel === "BACHELOR" ? 35000 : 15000,
           hasSuccessorRight: calculatedAge >= 18 && calculatedAge <= 35,
@@ -360,6 +401,22 @@ export function FamilyTable() {
     } else {
       setChildrenList([]);
     }
+
+    // Populate Extended Family (Father, Mother, Siblings, Housing & Photos)
+    setExtendedFamily(
+      p.extendedFamily
+        ? {
+            father: p.extendedFamily.father ?? null,
+            mother: p.extendedFamily.mother ?? null,
+            siblings: Array.isArray(p.extendedFamily.siblings) ? p.extendedFamily.siblings : [],
+            spouseExtra: p.extendedFamily.spouseExtra || {},
+            childrenExtra: Array.isArray(p.extendedFamily.childrenExtra) ? p.extendedFamily.childrenExtra : [],
+            housingStatus: p.extendedFamily.housingStatus || "OWNED",
+            housingConditionNote: p.extendedFamily.housingConditionNote || "",
+            housePhotos: Array.isArray(p.extendedFamily.housePhotos) ? p.extendedFamily.housePhotos : [],
+          }
+        : { ...EMPTY_EXTENDED_FAMILY }
+    );
 
     setIsModalOpen(true);
   };
@@ -551,6 +608,7 @@ export function FamilyTable() {
             isAlive: spouseData.isAlive,
             isLegallyMarried: spouseData.isLegallyMarried,
             marriageCertNumber: spouseData.marriageCertNumber,
+            educationLevel: spouseData.educationLevel || "",
             phone: spouseData.phone,
             address: spouseData.address,
             bankName: spouseData.bankName,
@@ -581,6 +639,21 @@ export function FamilyTable() {
             ).toFixed(2)
           ),
         })),
+        extendedFamily: {
+          ...extendedFamily,
+          spouseExtra: spouseData.hasSpouse
+            ? {
+                educationLevel: spouseData.educationLevel || "",
+                occupation: spouseData.occupation || "",
+                monthlyIncome: Number(spouseData.monthlyIncome || 0),
+              }
+            : {},
+          childrenExtra: childrenList.map((c) => ({
+            occupation: c.occupation || "",
+            monthlyIncome: Number(c.monthlyIncome || 0),
+            address: "",
+          })),
+        },
       };
 
       const res = await fetch(`/api/personnel/${selectedPersonnelId}/family`, {
@@ -605,13 +678,18 @@ export function FamilyTable() {
 
   // Filter Personnel for Cards
   const filtered = personnelList.filter((p) => {
+    const q = search.toLowerCase();
+    const ext = p.extendedFamily;
     return (
-      search === "" ||
-      p.firstName.toLowerCase().includes(search.toLowerCase()) ||
-      p.lastName.toLowerCase().includes(search.toLowerCase()) ||
-      p.militaryId.toLowerCase().includes(search.toLowerCase()) ||
-      (p.spouse && p.spouse.fullName.toLowerCase().includes(search.toLowerCase())) ||
-      (p.children && p.children.some((c) => c.fullName.toLowerCase().includes(search.toLowerCase())))
+      q === "" ||
+      p.firstName.toLowerCase().includes(q) ||
+      p.lastName.toLowerCase().includes(q) ||
+      p.militaryId.toLowerCase().includes(q) ||
+      (p.spouse && p.spouse.fullName.toLowerCase().includes(q)) ||
+      (p.children && p.children.some((c) => c.fullName.toLowerCase().includes(q))) ||
+      (ext?.father && `${ext.father.firstName} ${ext.father.lastName}`.toLowerCase().includes(q)) ||
+      (ext?.mother && `${ext.mother.firstName} ${ext.mother.lastName}`.toLowerCase().includes(q)) ||
+      (ext?.siblings && ext.siblings.some((s) => `${s.firstName} ${s.lastName}`.toLowerCase().includes(q)))
     );
   });
 
@@ -1034,6 +1112,53 @@ export function FamilyTable() {
                       </div>
                     </div>
                   </div>
+
+                  {/* ── แถบสรุปสาแหรกครอบครัว (บิดา-มารดา, พี่น้อง, รายได้รวม, ภาพถ่ายบ้านพัก) ── */}
+                  {p.extendedFamily && (p.extendedFamily.father || p.extendedFamily.mother || (p.extendedFamily.siblings?.length ?? 0) > 0 || (p.extendedFamily.housePhotos?.length ?? 0) > 0) && (
+                    <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 font-semibold text-indigo-700 dark:text-indigo-300">
+                          <GitBranch className="h-3.5 w-3.5" />
+                          สาแหรกครอบครัว:
+                        </span>
+                        {p.extendedFamily.father && (
+                          <Badge variant="outline" className="text-[10px] gap-1 border-blue-200 dark:border-blue-800">
+                            บิดา: {p.extendedFamily.father.title}{p.extendedFamily.father.firstName} {p.extendedFamily.father.lastName}
+                            <span className={p.extendedFamily.father.isAlive ? "text-emerald-600 font-bold" : "text-rose-500 font-bold"}>
+                              ({p.extendedFamily.father.isAlive ? "มีชีวิต" : "เสียชีวิต"})
+                            </span>
+                          </Badge>
+                        )}
+                        {p.extendedFamily.mother && (
+                          <Badge variant="outline" className="text-[10px] gap-1 border-pink-200 dark:border-pink-800">
+                            มารดา: {p.extendedFamily.mother.title}{p.extendedFamily.mother.firstName} {p.extendedFamily.mother.lastName}
+                            <span className={p.extendedFamily.mother.isAlive ? "text-emerald-600 font-bold" : "text-rose-500 font-bold"}>
+                              ({p.extendedFamily.mother.isAlive ? "มีชีวิต" : "เสียชีวิต"})
+                            </span>
+                          </Badge>
+                        )}
+                        {(p.extendedFamily.siblings?.length ?? 0) > 0 && (
+                          <Badge variant="outline" className="text-[10px] border-teal-200 dark:border-teal-800 text-teal-700 dark:text-teal-300">
+                            พี่น้อง {p.extendedFamily.siblings.length} คน (มีชีวิต {p.extendedFamily.siblings.filter((s) => s.isAlive).length})
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {p.extendedFamily.housingStatus && (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-amber-700 dark:text-amber-300">
+                            <Home className="h-3 w-3" />
+                            {HOUSING_STATUS_LABELS[p.extendedFamily.housingStatus]}
+                          </span>
+                        )}
+                        {(p.extendedFamily.housePhotos?.length ?? 0) > 0 && (
+                          <Badge className="bg-amber-600/90 text-white text-[10px] px-1.5 py-0 gap-1">
+                            <Camera className="h-3 w-3" />
+                            ภาพบ้านพัก {p.extendedFamily.housePhotos.length} รูป
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </Card>
               );
             })}
@@ -1298,41 +1423,19 @@ export function FamilyTable() {
           </DialogHeader>
 
           <div className="space-y-5 py-2 text-xs">
-            {/* Section 1: Personnel Search / Select */}
-            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40 space-y-3">
+            {/* Section 1: Unified Personnel Search Autocomplete */}
+            <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40 space-y-2.5">
               <Label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                 <Shield className="h-4 w-4 text-emerald-600" />
                 1. เลือกกำลังพลที่ต้องการบันทึกข้อมูลครอบครัว
               </Label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <span className="text-[11px] text-muted-foreground">ค้นหากำลังพล (ชื่อ / เลขทหาร):</span>
-                  <Input
-                    placeholder="พิมพ์ชื่อ หรือ เลขประจำตัวทหาร..."
-                    value={personnelSearchTerm}
-                    onChange={(e) => setPersonnelSearchTerm(e.target.value)}
-                    className="h-8 text-xs"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[11px] text-muted-foreground">เลือกจากรายชื่อที่พบ:</span>
-                  <select
-                    value={selectedPersonnelId}
-                    onChange={(e) => {
-                      const p = personnelList.find((item) => item.id === e.target.value);
-                      if (p) openFamilyModalForPersonnel(p);
-                    }}
-                    className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                  >
-                    <option value="">-- เลือกกำลังพล --</option>
-                    {searchResultsPersonnel.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.rankAbbr} {p.firstName} {p.lastName} ({p.militaryId}) - {p.normalUnit}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+              <PersonnelSearchAutocomplete
+                personnelList={personnelList}
+                selectedId={selectedPersonnelId}
+                onSelect={(p) => openFamilyModalForPersonnel(p)}
+                onClear={() => setSelectedPersonnelId("")}
+                placeholder="พิมพ์ค้นหา ชื่อ, นามสกุล, ยศ, เลขประจำตัวทหาร, หรือสังกัด..."
+              />
 
               {selectedPersonnelRecord && (
                 <div className="p-2.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
@@ -1565,6 +1668,42 @@ export function FamilyTable() {
                       <option value="ALIVE">มีชีวิต</option>
                       <option value="DECEASED">ถึงแก่กรรม</option>
                     </select>
+                  </div>
+
+                  {/* การศึกษา / อาชีพ / รายได้ต่อเดือน ของคู่สมรส */}
+                  <div className="space-y-1">
+                    <Label className="text-xs">ระดับการศึกษา (คู่สมรส)</Label>
+                    <select
+                      value={spouseData.educationLevel || ""}
+                      onChange={(e) => setSpouseData((prev) => ({ ...prev, educationLevel: e.target.value }))}
+                      className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                    >
+                      <option value="">-- เลือกระดับการศึกษา --</option>
+                      {EDUCATION_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">อาชีพ (คู่สมรส)</Label>
+                    <Input
+                      value={spouseData.occupation || ""}
+                      onChange={(e) => setSpouseData((prev) => ({ ...prev, occupation: e.target.value }))}
+                      placeholder="เช่น ค้าขาย, แม่บ้าน, ข้าราชการ"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">รายได้ต่อเดือน (บาท)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step={500}
+                      value={spouseData.monthlyIncome || ""}
+                      onChange={(e) => setSpouseData((prev) => ({ ...prev, monthlyIncome: Math.max(0, Number(e.target.value) || 0) }))}
+                      placeholder="0"
+                      className="h-8 text-xs font-mono"
+                    />
                   </div>
 
                   {/* ── 5. ช่องเลขบัญชี (ให้กรอกได้แค่ตัวเลข 15 หลัก) ── */}
@@ -1855,12 +1994,49 @@ export function FamilyTable() {
                             <option value="OTHER">อื่นๆ</option>
                           </select>
                         </div>
+
+                        {/* อาชีพ & รายได้ต่อเดือน ของบุตร */}
+                        <div className="sm:col-span-3 space-y-1">
+                          <Label className="text-[11px]">อาชีพ (ถ้ามี)</Label>
+                          <Input
+                            value={child.occupation || ""}
+                            onChange={(e) => handleChildChange(index, "occupation", e.target.value)}
+                            placeholder="เช่น นักเรียน, นักศึกษา, พนักงาน"
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 space-y-1">
+                          <Label className="text-[11px]">รายได้/เดือน (บาท)</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            step={500}
+                            value={child.monthlyIncome || ""}
+                            onChange={(e) => handleChildChange(index, "monthlyIncome", Math.max(0, Number(e.target.value) || 0))}
+                            placeholder="0"
+                            className="h-8 text-xs font-mono"
+                          />
+                        </div>
                       </div>
                     </div>
                   ))}
                 </div>
               )}
             </div>
+
+            {/* Section 3-5: Extended Family (Father, Mother, Siblings, Family Tree, House Photos) */}
+            <ExtendedFamilySection
+              value={extendedFamily}
+              onChange={setExtendedFamily}
+              spouseName={
+                spouseData.hasSpouse && spouseData.firstName
+                  ? `${spouseData.title}${spouseData.firstName} ${spouseData.lastName}`.trim()
+                  : undefined
+              }
+              spouseMonthlyIncome={spouseData.hasSpouse && spouseData.isAlive ? Number(spouseData.monthlyIncome || 0) : 0}
+              childrenCount={childrenList.length}
+              childrenTotalIncome={childrenList.reduce((sum, c) => sum + (c.isAlive ? Number(c.monthlyIncome || 0) : 0), 0)}
+            />
 
             {/* Error and Success Alerts */}
             {errorMessage && (

@@ -28,8 +28,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <SessionProvider basePath={authBasePath}>
       <NextThemesProvider
         attribute="class"
-        defaultTheme="dark"
-        forcedTheme="dark"
+        defaultTheme="light"
+        forcedTheme="light"
         enableSystem={false}
         disableTransitionOnChange
       >

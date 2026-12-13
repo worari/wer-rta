@@ -207,9 +207,14 @@ model User {
   auditLogs            AuditLog[]
   passwordResets       PasswordReset[]
   emailLogs            EmailLog[]
+  createdLossReports   LossIncidentReport[]      @relation("LossReportCreatedBy")
+  updatedLossReports   LossIncidentReport[]      @relation("LossReportUpdatedBy")
+  notifications        SystemNotification[]
 
   @@index([email])
   @@index([role])
+  @@index([isActive])
+  @@index([createdAt])
 }
 
 // ------------------------------------------------------------------------------
@@ -310,6 +315,12 @@ model MilitaryPersonnel {
   @@index([militaryId])
   @@index([rank])
   @@index([normalUnit])
+  @@index([fieldUnit])
+  @@index([lossType])
+  @@index([missionType])
+  @@index([incidentDate])
+  @@index([firstName, lastName])
+  @@index([createdAt])
 }
 
 model Spouse {
@@ -335,6 +346,8 @@ model Spouse {
   allocationPercentage Float             @default(50.00)
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
+
+  @@index([nationalId])
 }
 
 model Child {
@@ -360,6 +373,7 @@ model Child {
   updatedAt            DateTime          @updatedAt
 
   @@index([personnelId])
+  @@index([nationalId])
 }
 
 model Heir {
@@ -387,6 +401,8 @@ model Heir {
   updatedAt             DateTime          @updatedAt
 
   @@index([personnelId])
+  @@index([nationalId])
+  @@index([relationship])
 }
 
 // ------------------------------------------------------------------------------
@@ -426,6 +442,8 @@ model Citizen {
   @@index([nationalId])
   @@index([province])
   @@index([vulnerabilityLevel])
+  @@index([firstName, lastName])
+  @@index([createdAt])
 }
 
 // ------------------------------------------------------------------------------
@@ -445,6 +463,9 @@ model BenefitCategoryRef {
   updatedAt      DateTime        @updatedAt
 
   programs BenefitProgram[]
+
+  @@index([categoryType])
+  @@index([isActive])
 }
 
 model BenefitProgram {
@@ -474,7 +495,9 @@ model BenefitProgram {
   applications Application[]
   trackings    BenefitTracking[]
 
+  @@index([categoryId])
   @@index([category])
+  @@index([isActive])
 }
 
 model BenefitRule {
@@ -512,6 +535,9 @@ model BenefitRule {
   updatedAt          DateTime       @updatedAt
 
   @@index([programId])
+  @@index([ruleCode])
+  @@index([category])
+  @@index([isActive, priorityOrder])
 }
 
 model BenefitDimensionOption {
@@ -581,11 +607,16 @@ model MilitaryBenefitEstimate {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  reports          BenefitReport[]
-  benefitTrackings BenefitTracking[]
+  reports           BenefitReport[]
+  benefitTrackings  BenefitTracking[]
+  claimApplications BenefitClaimApplication[]
 
   @@index([personnelId])
   @@index([estimateNumber])
+  @@index([createdById])
+  @@index([status])
+  @@index([calculationDate])
+  @@index([createdAt])
 }
 
 model BenefitEstimate {
@@ -622,6 +653,8 @@ model BenefitEstimate {
 
   @@index([citizenId])
   @@index([estimateNumber])
+  @@index([nationalId])
+  @@index([createdAt])
 }
 
 // ------------------------------------------------------------------------------
@@ -661,6 +694,10 @@ model Application {
   @@index([programId])
   @@index([status])
   @@index([applicationNumber])
+  @@index([assignedOfficerId])
+  @@index([createdByUserId])
+  @@index([submissionDate])
+  @@index([status, submissionDate])
 }
 
 model ApprovalRecord {
@@ -668,7 +705,7 @@ model ApprovalRecord {
   applicationId   String
   application     Application       @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   approverId      String
-  approver        User              @relation(fields: [approverId], references: [id], onDelete: Cascade)
+  approver        User              @relation(fields: [approverId], references: [id], onDelete: Restrict)
   approverName    String
   previousStatus  ApplicationStatus
   newStatus       ApplicationStatus
@@ -679,28 +716,36 @@ model ApprovalRecord {
 
   @@index([applicationId])
   @@index([approverId])
+  @@index([actionTimestamp])
 }
 
 model BenefitClaimApplication {
-  id                   String            @id @default(cuid())
-  applicationNumber    String            @unique
+  id                   String                   @id @default(cuid())
+  applicationNumber    String                   @unique
   personnelId          String
-  personnel            MilitaryPersonnel @relation(fields: [personnelId], references: [id], onDelete: Cascade)
+  personnel            MilitaryPersonnel        @relation(fields: [personnelId], references: [id], onDelete: Cascade)
+  estimateId           String?
+  estimate             MilitaryBenefitEstimate? @relation(fields: [estimateId], references: [id], onDelete: SetNull)
   claimType            String
   totalRequestedAmount Float
   totalApprovedAmount  Float?
-  status               ApplicationStatus @default(SUBMITTED)
-  submissionDate       DateTime          @default(now())
+  status               ApplicationStatus        @default(SUBMITTED)
+  submissionDate       DateTime                 @default(now())
   approvalDate         DateTime?
-  officerComments      String?           @db.Text
-  documentsJson        String?           @db.Text
+  officerComments      String?                  @db.Text
+  documentsJson        String?                  @db.Text
   reviewerId           String?
-  reviewer             User?             @relation("ClaimsReviewed", fields: [reviewerId], references: [id], onDelete: SetNull)
-  createdAt            DateTime          @default(now())
-  updatedAt            DateTime          @updatedAt
+  reviewer             User?                    @relation("ClaimsReviewed", fields: [reviewerId], references: [id], onDelete: SetNull)
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
 
   @@index([personnelId])
+  @@index([estimateId])
+  @@index([reviewerId])
+  @@index([status])
   @@index([applicationNumber])
+  @@index([submissionDate])
+  @@index([createdAt])
 }
 
 model BenefitTracking {
@@ -745,7 +790,7 @@ model BenefitTracking {
   updatedByUser       User?                 @relation("TrackingUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
   createdAt           DateTime              @default(now())
   updatedAt           DateTime              @updatedAt
-  User                User?                 @relation(fields: [userId], references: [id])
+  User                User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
   userId              String?
 
   @@index([citizenId])
@@ -757,6 +802,12 @@ model BenefitTracking {
   @@index([applicationId])
   @@index([estimateId])
   @@index([sourceType])
+  @@index([createdByUserId])
+  @@index([updatedByUserId])
+  @@index([userId])
+  @@index([submissionDate])
+  @@index([status, submissionDate])
+  @@index([createdAt])
 }
 
 model LossIncidentReport {
@@ -784,8 +835,10 @@ model LossIncidentReport {
   enemyAction       String
   dispatchMetaJson  String?           @db.Text
   createdByUserId   String?
+  createdByUser     User?             @relation("LossReportCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
   createdByUserName String?
   updatedByUserId   String?
+  updatedByUser     User?             @relation("LossReportUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
   updatedByUserName String?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
@@ -797,6 +850,9 @@ model LossIncidentReport {
   @@index([incidentDate])
   @@index([province])
   @@index([reportType])
+  @@index([createdByUserId])
+  @@index([updatedByUserId])
+  @@index([createdAt])
 }
 
 model LossIncidentCasualty {
@@ -828,6 +884,7 @@ model LossIncidentCasualty {
   @@index([reportId])
   @@index([personnelId])
   @@index([militaryId])
+  @@index([citizenId])
   @@index([lossType])
 }
 
@@ -849,6 +906,8 @@ model BenefitReport {
   createdAt         DateTime                @default(now())
 
   @@index([estimateId])
+  @@index([issuedDate])
+  @@index([qrCodeVerifyToken])
 }
 
 model AuditLog {
@@ -867,6 +926,8 @@ model AuditLog {
 
   @@index([userId])
   @@index([action])
+  @@index([resource])
+  @@index([resource, resourceId])
   @@index([timestamp])
 }
 
@@ -929,11 +990,13 @@ model SystemNotification {
   isRead    Boolean  @default(false)
   metadata  String?  @db.Text
   userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([isRead])
   @@index([createdAt])
   @@index([userId])
+  @@index([userId, isRead, createdAt])
 }
 

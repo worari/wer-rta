@@ -41,6 +41,10 @@ export default withAuth(
 export const config = {
   matcher: [
     "/dashboard/:path*",
+    "/applications/:path*",
+    "/audit-logs/:path*",
+    "/benefits/:path*",
+    "/citizens/:path*",
     "/personnel/:path*",
     "/loss-reports/:path*",
     "/benefit-tracking/:path*",

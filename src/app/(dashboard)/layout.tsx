@@ -17,6 +17,24 @@ export default function DashboardLayout({
   const router = useRouter();
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("wer-rta-sidebar-collapsed");
+      if (saved === "true") setSidebarCollapsed(true);
+    } catch {}
+  }, []);
+
+  const handleToggleCollapse = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("wer-rta-sidebar-collapsed", String(next));
+      } catch {}
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (status === "unauthenticated") {
@@ -30,12 +48,12 @@ export default function DashboardLayout({
   // Loading state while checking authentication
   if (status === "loading") {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[#0d1526] text-slate-100 p-4">
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#f3f6fb] text-slate-800 p-4">
         <div className="relative mb-4 flex items-center justify-center">
-          <div className="h-20 w-20 rounded-full border-2 border-blue-500/30 border-t-blue-500 animate-spin absolute" />
-          <div className="relative h-14 w-14 rounded-full overflow-hidden p-0.5 bg-[#162136] border border-[#283b5c]">
+          <div className="h-20 w-20 rounded-full border-2 border-blue-200 border-t-[#1e3a8a] animate-spin absolute" />
+          <div className="relative h-14 w-14 rounded-full overflow-hidden p-0.5 bg-white border border-slate-200 shadow-sm">
             <Image
-              src="/images/logo.png"
+              src={`${process.env.NEXT_PUBLIC_BASE_PATH || "/wer-rta"}/images/logo.png`}
               alt="ตรากรมกำลังพลทหารบก"
               fill
               className="object-contain"
@@ -43,11 +61,11 @@ export default function DashboardLayout({
             />
           </div>
         </div>
-        <p className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4 text-[#1877F2]" />
+        <p className="text-sm font-semibold text-[#1e3a8a] flex items-center gap-2">
+          <ShieldCheck className="h-4 w-4 text-[#1d4ed8]" />
           กำลังตรวจสอบสิทธิ์การเข้าถึงระบบ WeR-RTA...
         </p>
-        <p className="text-xs text-slate-400 mt-1 font-mono">
+        <p className="text-xs text-slate-500 mt-1 font-mono">
           กรมกำลังพลทหารบก (กพ.ทบ.) • ศปก.ทบ.
         </p>
       </div>
@@ -60,30 +78,34 @@ export default function DashboardLayout({
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0d1526] text-slate-100">
+    <div className="min-h-screen flex flex-col bg-gradient-to-br from-[#e5f2f0] via-[#e9f2f7] to-[#e3ecfa] bg-fixed text-slate-900">
       {/* Top Application Header */}
       <AppHeader onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
 
       <div className="flex flex-1 overflow-hidden">
-        {/* Desktop Fixed Sidebar */}
-        <Sidebar className="hidden md:flex shrink-0 sticky top-16" />
+        {/* Desktop Collapsible Sidebar */}
+        <Sidebar
+          className="hidden md:flex shrink-0 sticky top-16"
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={handleToggleCollapse}
+        />
 
         {/* Mobile Slide-out Drawer */}
         {sidebarOpen && (
           <div className="fixed inset-0 z-50 md:hidden">
             <div
-              className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+              className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs"
               onClick={() => setSidebarOpen(false)}
             />
             <Sidebar
-              className="relative z-50 w-72 h-full bg-[#162136] p-4 border-r border-[#283b5c]"
+              className="relative z-50 w-72 h-full bg-white p-4 border-r border-slate-200 shadow-2xl"
               onNavigate={() => setSidebarOpen(false)}
             />
           </div>
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
+        <main className="flex-1 overflow-y-auto p-3 sm:p-5 lg:p-7 max-w-7xl mx-auto w-full">
           {children}
         </main>
       </div>

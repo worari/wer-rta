@@ -1,9 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CalculatorEstimateReportService, CalculatorEstimateExportPayload } from "@/core/use-cases/documents/CalculatorEstimateReportService";
 import { AuditLogger } from "@/infrastructure/logging/audit-logger";
+import { authorizeRoles } from "@/infrastructure/auth/rbac-guard";
+import { Role } from "@/core/domain/value-objects/enums";
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await authorizeRoles(
+      [Role.SUPERADMIN, Role.ADMIN, Role.COMMANDER, Role.STAFF, Role.AUDITOR],
+      req
+    );
+    if (!auth.authorized) return auth.response!;
+
     const body = await req.json();
     const format = String(body?.format || "docx").toLowerCase();
     const payload = body?.payload as CalculatorEstimateExportPayload;
@@ -23,9 +31,11 @@ export async function POST(req: NextRequest) {
     }
 
     const origin = req.nextUrl.origin;
-    payload.verification.verifyBaseUrl = `${origin}/verify`;
+    const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "/wer-rta";
+    payload.verification.verifyBaseUrl = `${origin}${basePath}/verify`;
 
-    const fileBase = `Benefit_Estimation_${payload.personnel?.militaryId || "Unknown"}`;
+    const safeMilId = String(payload.personnel?.militaryId || "Unknown").replace(/[^a-zA-Z0-9_-]/g, "_");
+    const fileBase = `Benefit_Estimation_${safeMilId}`.replace(/[^a-zA-Z0-9_-]/g, "_");
     const verificationHash = CalculatorEstimateReportService.generateVerificationHash(payload);
     const verifyUrl = `${payload.verification.verifyBaseUrl}?code=${encodeURIComponent(payload.verification.verificationCode)}&hash=${encodeURIComponent(verificationHash)}`;
 

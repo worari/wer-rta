@@ -24,20 +24,26 @@ export interface IncidentCasualty {
   dutyStatus?: string | null;        // สถานะการปฏิบัติหน้าที่
 }
 
-/** ข้อมูลหัวกระดาษเขียนข่าว สส.๒ สำหรับ กพ.๔ (Dispatch Telegram Meta) */
+/** ข้อมูลหัวกระดาษเขียนข่าว สส.๖ (ทบ.๔๖๓-๐๐๗) สำหรับ กพ.๔ (Dispatch Telegram Meta) */
 export interface LossReportDispatchMeta {
-  urgency?: string;           // ความเร่งด่วน เช่น "ด่วนที่สุด"
-  classification?: string;    // ชั้นความลับ เช่น "ลับมาก"
-  fromUnit?: string;          // จาก เช่น "ผบ.พัน.ร.๒๐๒ (RDF)"
-  toUnit?: string;            // ถึง ผู้รับปฏิบัติ เช่น "ผบ.ศปก.ทบ."
+  urgency?: string;           // ความเร่งด่วน ผู้รับปฏิบัติ เช่น "ด่วนที่สุด"
+  infoUrgency?: string;       // ความเร่งด่วน ผู้รับทราบ เช่น "ด่วน"
+  classification?: string;    // ประเภทเอกสาร / ชั้นความลับ เช่น "ลับมาก" หรือ "ไม่จัด"
+  fromUnit?: string;          // จาก เช่น "ผบ.พัน.ร.๒๐๒ (RDF)" หรือ "กพ.ทบ."
+  toUnit?: string;            // ผู้รับปฏิบัติ เช่น "ผบ.ศปก.ทบ."
   infoUnits?: string;         // ผู้รับทราบ เช่น "ศปก.ทภ.๒, กกล.สุรนารี, พล.ร.๖, ฉก.๑"
-  referenceNumber?: string;   // ที่ของผู้ให้ข่าว เช่น "กห ๐๔๘๒.๒.๓๗๒/ ๕๗๕"
+  referenceNumber?: string;   // ที่ของผู้ให้ข่าว เช่น "กห ๐๔๘๒.๒.๓๗๒/๕๗๕"
+  formNumber?: string;        // ที่........................... (มุมขวาบนใต้ ทบ.๔๖๓-๐๐๗)
+  instructions?: string;      // คำแนะนำ
+  wordGroupCount?: string;    // หมู่/คำ
+  refNews?: string;           // อ้างถึงข่าว
   missionForce?: string;      // ชุดปฏิบัติการที่ถูกส่ง เช่น "ชุดปฏิบัติการ ๑๔ นาย"
   writerName?: string;        // ชื่อผู้เขียนข่าว
   writerUnit?: string;        // หน่วยผู้เขียนข่าว
-  writerPhone?: string;       // โทรศัพท์ผู้เขียนข่าว
-  approverRank?: string;      // ยศผู้อนุมัติ (พ.อ., พ.ท.)
-  approverName?: string;      // ผู้อนุมัติ (ผบ.ร้อย / ผบ.พัน)
+  writerPhone?: string;       // โทร.ผู้เขียนข่าว
+  writerRtaPhone?: string;    // โทร.ทบ.
+  approverRank?: string;      // ยศนายทหารผู้อนุมัติข่าว (พ.อ., พ.ท.)
+  approverName?: string;      // ชื่อ-สกุล นายทหารผู้อนุมัติข่าว
   equipmentDamage?: string;   // ความเสียหายยุทโธปกรณ์ (สำหรับ กพ.๓ ด้วย)
   commanderKP3Name?: string;  // ผู้บังคับบัญชาลำดับชั้น กพ.๓ ชั้นที่ ๑ (ผบ.ร้อย)
   commanderKP3Rank?: string;
@@ -78,10 +84,12 @@ export interface LossIncidentReportRecord {
   createdAt: Date;
   updatedAt: Date;
   casualties: IncidentCasualty[];
+  dispatchMeta?: LossReportDispatchMeta | null;
 }
 
-export type LossIncidentReportCreateInput = Omit<LossIncidentReportRecord, "id" | "createdAt" | "updatedAt" | "casualties"> & {
+export type LossIncidentReportCreateInput = Omit<LossIncidentReportRecord, "id" | "createdAt" | "updatedAt" | "casualties" | "dispatchMeta"> & {
   casualties?: IncidentCasualty[];
+  dispatchMeta?: LossReportDispatchMeta | null;
 };
 
 const globalForLossReportStore = globalThis as unknown as {
@@ -99,30 +107,46 @@ function asDate(value: unknown): Date {
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 }
 
-export function packCasualties(notes?: string | null, casualties?: IncidentCasualty[]): string {
-  const payload = {
+export function packCasualties(
+  notes?: string | null,
+  casualties?: IncidentCasualty[],
+  dispatchMeta?: LossReportDispatchMeta | null
+): string {
+  const payload: {
+    notes: string;
+    casualties: IncidentCasualty[];
+    dispatchMeta?: LossReportDispatchMeta | null;
+  } = {
     notes: notes || "",
     casualties: casualties || [],
   };
+  if (dispatchMeta && Object.keys(dispatchMeta).length > 0) {
+    payload.dispatchMeta = dispatchMeta;
+  }
   return JSON.stringify(payload);
 }
 
-export function unpackCasualties(rawSummary?: string | null): { notes: string; casualties: IncidentCasualty[] } {
+export function unpackCasualties(rawSummary?: string | null): {
+  notes: string;
+  casualties: IncidentCasualty[];
+  dispatchMeta: LossReportDispatchMeta | null;
+} {
   if (!rawSummary || !rawSummary.trim()) {
-    return { notes: "", casualties: [] };
+    return { notes: "", casualties: [], dispatchMeta: null };
   }
   try {
     const parsed = JSON.parse(rawSummary);
-    if (parsed && Array.isArray(parsed.casualties)) {
+    if (parsed && (Array.isArray(parsed.casualties) || typeof parsed.notes === "string")) {
       return {
         notes: typeof parsed.notes === "string" ? parsed.notes : "",
-        casualties: parsed.casualties,
+        casualties: Array.isArray(parsed.casualties) ? parsed.casualties : [],
+        dispatchMeta: parsed.dispatchMeta && typeof parsed.dispatchMeta === "object" ? parsed.dispatchMeta : null,
       };
     }
   } catch {
     // Not JSON, plain text legacy notes
   }
-  return { notes: rawSummary, casualties: [] };
+  return { notes: rawSummary, casualties: [], dispatchMeta: null };
 }
 
 function normalize(record: any): LossIncidentReportRecord {
@@ -151,7 +175,7 @@ function normalize(record: any): LossIncidentReportRecord {
     }));
   }
 
-  const { notes, casualties: packedCasualties } = unpackCasualties(record.behaviorSummary);
+  const { notes, casualties: packedCasualties, dispatchMeta: packedDispatchMeta } = unpackCasualties(record.behaviorSummary);
   const casualties = casualtiesFromRel.length > 0 ? casualtiesFromRel : packedCasualties;
 
   const fallbackCasualties: IncidentCasualty[] =
@@ -201,6 +225,7 @@ function normalize(record: any): LossIncidentReportRecord {
     createdAt: asDate(record.createdAt),
     updatedAt: asDate(record.updatedAt),
     casualties: fallbackCasualties,
+    dispatchMeta: packedDispatchMeta ?? record.dispatchMeta ?? null,
   };
 }
 
@@ -309,7 +334,7 @@ export class LossIncidentReportRepository {
 
   async create(data: LossIncidentReportCreateInput): Promise<LossIncidentReportRecord> {
     const primary = data.casualties?.[0];
-    const packedSummary = packCasualties(data.behaviorSummary, data.casualties);
+    const packedSummary = packCasualties(data.behaviorSummary, data.casualties, data.dispatchMeta);
 
     let validPersonnelId = primary?.personnelId || data.personnelId || null;
     if (validPersonnelId && (prisma as any).militaryPersonnel?.findUnique) {
@@ -405,10 +430,12 @@ export class LossIncidentReportRepository {
     if (!existing) return null;
 
     const mergedCasualties = data.casualties !== undefined ? data.casualties : existing.casualties;
+    const mergedDispatchMeta = data.dispatchMeta !== undefined ? data.dispatchMeta : existing.dispatchMeta;
     const primary = mergedCasualties?.[0];
     const packedSummary = packCasualties(
       data.behaviorSummary !== undefined ? data.behaviorSummary : existing.behaviorSummary,
-      mergedCasualties
+      mergedCasualties,
+      mergedDispatchMeta
     );
 
     let validPersonnelId = primary?.personnelId ?? existing.personnelId;
@@ -433,6 +460,7 @@ export class LossIncidentReportRepository {
       behaviorSummary: packedSummary,
     };
     delete dbPayload.casualties;
+    delete dbPayload.dispatchMeta;
 
     const model = getPrismaModel();
     if (model?.update) {

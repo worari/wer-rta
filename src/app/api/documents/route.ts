@@ -1,9 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { militaryStore } from "@/infrastructure/database/repositories/MilitaryStoreManager";
 import { AuditLogger } from "@/infrastructure/logging/audit-logger";
+import { authorizeRoles } from "@/infrastructure/auth/rbac-guard";
+import { Role } from "@/core/domain/value-objects/enums";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const auth = await authorizeRoles(
+      [Role.SUPERADMIN, Role.ADMIN, Role.COMMANDER, Role.STAFF, Role.AUDITOR, Role.READONLY],
+      req
+    );
+    if (!auth.authorized) return auth.response!;
+
     const docs = militaryStore.getDocuments();
     return NextResponse.json({ success: true, data: docs, total: docs.length });
   } catch (error: any) {
@@ -13,6 +21,12 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await authorizeRoles(
+      [Role.SUPERADMIN, Role.ADMIN, Role.COMMANDER, Role.STAFF],
+      req
+    );
+    if (!auth.authorized) return auth.response!;
+
     const body = await req.json();
 
     const created = militaryStore.createDocument({

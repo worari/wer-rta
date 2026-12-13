@@ -250,6 +250,14 @@ export async function PUT(
     };
 
     Object.keys(updateData).forEach((key) => {
+      if (key === "profilePhotoUrl") {
+        if (body.profilePhotoUrl === undefined) {
+          delete updateData[key];
+        } else if (body.profilePhotoUrl === "" || body.profilePhotoUrl === null) {
+          updateData[key] = null;
+        }
+        return;
+      }
       if (updateData[key] === undefined || updateData[key] === null || updateData[key] === "") {
         delete updateData[key];
       }

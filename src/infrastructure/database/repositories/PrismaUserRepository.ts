@@ -15,6 +15,7 @@ export class PrismaUserRepository implements IUserRepository {
     } catch {
       // fallback
     }
+    if (process.env.NODE_ENV === "production") return null;
     const item = storeManager.users.find((u) => u.id === id);
     if (!item) return null;
     const { passwordHash: _, ...user } = item;
@@ -28,6 +29,7 @@ export class PrismaUserRepository implements IUserRepository {
     } catch {
       // fallback
     }
+    if (process.env.NODE_ENV === "production") return null;
     const item = storeManager.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
     return item || null;
   }
@@ -50,6 +52,7 @@ export class PrismaUserRepository implements IUserRepository {
     } catch {
       // fallback
     }
+    if (process.env.NODE_ENV === "production") return [];
 
     let list = storeManager.users.map(({ passwordHash: _, ...u }) => u);
     if (params?.role) list = list.filter((u) => u.role === params.role);

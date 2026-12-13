@@ -219,6 +219,7 @@ export async function POST(req: NextRequest) {
       personnelId?: string;
     } | null = null;
 
+    let matchedFromDb = false;
     const trackingItems: TrackingResultItem[] = [];
 
     // ── 1. Search Live Prisma Database (MilitaryPersonnel, Spouse, Child, Heir) ──
@@ -313,6 +314,9 @@ export async function POST(req: NextRequest) {
         }
 
         // Pull real BenefitClaimApplication records from DB if matched
+        if (matchedPerson) {
+          matchedFromDb = true;
+        }
         if (matchedPerson && dbPersonnel.claimApplications.length > 0) {
           for (const claim of dbPersonnel.claimApplications) {
             const mappedStatus =
@@ -372,6 +376,7 @@ export async function POST(req: NextRequest) {
             nationalId: dbCitizen.nationalId,
             relationship: "ผู้รับสิทธิและสวัสดิการ",
           };
+          matchedFromDb = true;
         }
 
         if (matchedPerson && dbCitizen.trackings.length > 0) {
@@ -529,8 +534,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // ── 5. Gather Tracking Records from In-Memory Store if none from DB ──
-    if (trackingItems.length === 0) {
+    // ── 5. Gather Tracking Records from In-Memory Store only if matched from in-memory fallback ──
+    if (!matchedFromDb && trackingItems.length === 0) {
       const foundTrackings = storeManager.benefitTrackings.filter(
         (t) => normalizeNationalId(t.citizenNationalId) === nationalId
       );
@@ -564,186 +569,6 @@ export async function POST(req: NextRequest) {
           }),
         });
       }
-    }
-
-    // ── 6. Construct Standard 4-Category Military Welfare Tracking Workflow if none recorded yet ──
-    if (trackingItems.length === 0) {
-      trackingItems.push(
-        {
-          id: `trk-rta-01-${nationalId.slice(-4)}`,
-          trackingNumber: `TRK-2569-0081`,
-          benefitName: "เงินสินไหมทดแทนประกันชีวิตภัยสงคราม & เงินกองทุน ทบ. (หมวด 1)",
-          benefitCategory: "LUMP_SUM_PAYMENT",
-          categoryLabel: "หมวด 1: รับเงินครั้งเดียว (Lump Sum)",
-          requestedAmount: 3500000,
-          approvedAmount: 3500000,
-          disbursedAmount: 3500000,
-          paymentMethod: "โอนเงินผ่านระบบ Krungthai Corporate Online กรมการเงินทหารบก",
-          bankName: "ธนาคารกรุงไทย จำกัด (มหาชน)",
-          bankAccountNumber: "xxx-x-xx891-2",
-          paymentReference: "KTB-RTA-25690325-8819",
-          currentStatus: BenefitTrackingStatus.RECEIVED,
-          statusLabel: "ปิดจบขั้นตอน (รับสิทธิสมบูรณ์)",
-          notes: "โอนเงินสินไหมทดแทนภัยสงครามและการประกันชีวิตพิทักษ์พล ทบ. เข้าบัญชีผู้รับสิทธิเรียบร้อย",
-          timeline: [
-            {
-              step: 1,
-              key: "PROPOSED",
-              title: "ยื่นเสนอขอรับสิทธิ (กพ.4 / กพ.3)",
-              description: "หน่วยสนามเสนอรายงานสูญเสียและขอรับสิทธิสินไหมภัยสงคราม",
-              date: "14 มี.ค. 2569",
-              status: "completed",
-            },
-            {
-              step: 2,
-              key: "UNDER_REVIEW",
-              title: "ตรวจสอบเอกสารสิทธิ",
-              description: "กพ.ทบ. และ ศปก.ทบ. ตรวจสอบคำสั่งราชการสนามและใบมรณบัตร/ใบรับรองแพทย์",
-              date: "18 มี.ค. 2569",
-              status: "completed",
-            },
-            {
-              step: 3,
-              key: "APPROVED",
-              title: "อนุมัติสิทธิและงบประมาณ",
-              description: "เจ้ากรมกำลังพลทหารบก (จก.กพ.ทบ.) ลงนามอนุมัติเงินสงเคราะห์",
-              date: "23 มี.ค. 2569",
-              status: "completed",
-            },
-            {
-              step: 4,
-              key: "DISBURSED",
-              title: "เบิกจ่ายและโอนเงินสิทธิ",
-              description: "กรมการเงินทหารบก โอนเงินจำนวน 3,500,000 บาท เข้าบัญชีธนาคารกรุงไทย",
-              date: "26 มี.ค. 2569",
-              status: "completed",
-            },
-            {
-              step: 5,
-              key: "RECEIVED",
-              title: "ปิดจบขั้นตอน (รับสิทธิสมบูรณ์)",
-              description: "ทายาท/ผู้มีสิทธิ ได้รับเงินสงเคราะห์ครบถ้วน และลงนามรับหนังสือรับรองสิทธิ กพ.ทบ.",
-              date: "28 มี.ค. 2569",
-              status: "completed",
-            },
-          ],
-        },
-        {
-          id: `trk-rta-02-${nationalId.slice(-4)}`,
-          trackingNumber: `TRK-2569-0082`,
-          benefitName: "บำนาญพิเศษทายาทกำลังพล ทบ. รายเดือน (หมวด 2)",
-          benefitCategory: "MONTHLY_PAYMENT",
-          categoryLabel: "หมวด 2: รับเงินรายเดือน (Recurring)",
-          requestedAmount: 38500,
-          approvedAmount: 38500,
-          disbursedAmount: null,
-          paymentMethod: "โอนเงินรายเดือนผ่านระบบ e-Pension กรมบัญชีกลาง / ทบ.",
-          bankName: "ธนาคารกรุงไทย จำกัด (มหาชน)",
-          bankAccountNumber: "xxx-x-xx891-2",
-          paymentReference: "PEN-RTA-256903-0045",
-          currentStatus: BenefitTrackingStatus.DISBURSED,
-          statusLabel: "อยู่ระหว่างเบิกจ่ายเงินงวดแรก",
-          notes: "บำนาญพิเศษตามอัตราปูนบำเหน็จ 7 ชั้นยศ ได้รับเป็นรายเดือนตลอดชีพทายาท",
-          timeline: [
-            {
-              step: 1,
-              key: "PROPOSED",
-              title: "ยื่นเสนอขอรับบำนาญพิเศษ",
-              description: "ยื่นเอกสารทายาท พร้อมคำสั่ง ศปก.ทบ. และรายงาน กพ.3",
-              date: "14 มี.ค. 2569",
-              status: "completed",
-            },
-            {
-              step: 2,
-              key: "UNDER_REVIEW",
-              title: "ตรวจสอบสัดส่วนทายาท",
-              description: "ตรวจสอบความชอบด้วยกฎหมายของคู่สมรสและบุตร",
-              date: "19 มี.ค. 2569",
-              status: "completed",
-            },
-            {
-              step: 3,
-              key: "APPROVED",
-              title: "อนุมัติสิทธิบำนาญพิเศษ",
-              description: "อนุมัติจ่ายเดือนละ 38,500 บาท จัดสรรให้ทายาทตามสัดส่วนร้อยละ",
-              date: "25 มี.ค. 2569",
-              status: "completed",
-            },
-            {
-              step: 4,
-              key: "DISBURSED",
-              title: "ออกคำสั่งเบิกจ่ายเงินงวดแรก",
-              description: "ส่งข้อมูลเข้าระบบกรมบัญชีกลาง เตรียมจ่ายงวดแรกสิ้นเดือนนี้",
-              date: "31 มี.ค. 2569",
-              status: "current",
-            },
-            {
-              step: 5,
-              key: "RECEIVED",
-              title: "ปิดจบขั้นตอน (รับสิทธิสมบูรณ์)",
-              description: "รับเงินบำนาญพิเศษต่อเนื่องรายเดือนตลอดชีพ",
-              date: null,
-              status: "pending",
-            },
-          ],
-        },
-        {
-          id: `trk-rta-03-${nationalId.slice(-4)}`,
-          trackingNumber: `TRK-2569-0083`,
-          benefitName: "สิทธิบรรจุทายาททดแทนเข้ารับราชการในกองทัพบก 1 อัตรา (หมวด 4)",
-          benefitCategory: "NON_MONETARY_BENEFIT",
-          categoryLabel: "หมวด 4: สิทธิประโยชน์มิใช่ตัวเงิน (Non-Monetary)",
-          requestedAmount: 0,
-          approvedAmount: null,
-          disbursedAmount: null,
-          paymentMethod: "การบรรจุเข้ารับราชการเป็นนายทหารสัญญาบัตร/ประทวน ทบ.",
-          currentStatus: BenefitTrackingStatus.UNDER_REVIEW,
-          statusLabel: "อยู่ระหว่างตรวจสอบคุณวุฒิและเอกสารสิทธิ์",
-          notes: "สิทธิบรรจุทายาททดแทนตามระเบียบกระทรวงกลาโหม 1 อัตรา",
-          timeline: [
-            {
-              step: 1,
-              key: "PROPOSED",
-              title: "แจ้งความประสงค์ขอใช้สิทธิบรรจุทายาท",
-              description: "ทายาทยื่นแสดงความจำนงขอรับสิทธิบรรจุทดแทน",
-              date: "16 มี.ค. 2569",
-              status: "completed",
-            },
-            {
-              step: 2,
-              key: "UNDER_REVIEW",
-              title: "ตรวจสอบคุณวุฒิการศึกษาและหลักเกณฑ์",
-              description: "กองการสรรหาและบรรจุกำลังพล กพ.ทบ. ตรวจสอบคุณวุฒิ",
-              date: "22 มี.ค. 2569",
-              status: "current",
-            },
-            {
-              step: 3,
-              key: "APPROVED",
-              title: "อนุมัติจัดสรรอัตราบรรจุ",
-              description: "เสนอ รมว.กลาโหม / ผบ.ทบ. ลงนามในคำสั่งบรรจุ",
-              date: null,
-              status: "pending",
-            },
-            {
-              step: 4,
-              key: "DISBURSED",
-              title: "ออกคำสั่งแต่งตั้งยศและบรรจุรับราชการ",
-              description: "ออกคำสั่งกลาโหม/ทบ. บรรจุเข้าประจำการในหน่วยสังกัด",
-              date: null,
-              status: "pending",
-            },
-            {
-              step: 5,
-              key: "RECEIVED",
-              title: "ปิดจบขั้นตอน (รายงานตัวปฏิบัติหน้าที่)",
-              description: "ทายาทรายงานตัวเข้ารับราชการและเริ่มปฏิบัติหน้าที่",
-              date: null,
-              status: "pending",
-            },
-          ],
-        }
-      );
     }
 
     return NextResponse.json({

@@ -38,6 +38,7 @@ function toResponseModel(row: any) {
     engagementBehavior: row.engagementBehavior,
     enemyAction: row.enemyAction,
     casualties: row.casualties || [],
+    dispatchMeta: row.dispatchMeta || null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -82,8 +83,12 @@ export async function PUT(
     const { id } = await params;
     const body = await req.json();
 
-    if (!body.incidentDate || !body.incidentTime || !body.mgrsCoordinate || !body.eventSummary) {
+    const isDraft = body.isDraft === true;
+    if (!isDraft && (!body.incidentDate || !body.incidentTime || !body.mgrsCoordinate || !body.eventSummary)) {
       return NextResponse.json({ success: false, error: "กรุณากรอกข้อมูลสำคัญให้ครบ: วันเกิดเหตุ เวลา พิกัด MGRS และรายละเอียดเหตุการณ์" }, { status: 400 });
+    }
+    if (isDraft && !body.incidentDate) {
+      return NextResponse.json({ success: false, error: "กรุณาระบุวันเกิดเหตุอย่างน้อย 1 รายการเพื่อบันทึกร่าง" }, { status: 400 });
     }
 
     // Check duplicate personnel in other existing loss reports
@@ -109,14 +114,19 @@ export async function PUT(
 
     const { latitude, longitude } = toLatLon(body.mgrsCoordinate);
 
+    const rawBehavior = String(body.behaviorSummary || "").replace(/^\[DRAFT\]\s*/i, "").trim();
+    const finalBehaviorSummary = isDraft
+      ? `[DRAFT]${rawBehavior ? ` ${rawBehavior}` : ""}`
+      : (rawBehavior || null);
+
     const updated = await lossReportRepo.update(id, {
       personnelId: body.personnelId || null,
       militaryId: body.militaryId || null,
       rankAbbr: body.rankAbbr || null,
       fullName: body.fullName || null,
       incidentDate: new Date(body.incidentDate),
-      incidentTime: body.incidentTime,
-      mgrsCoordinate: body.mgrsCoordinate,
+      incidentTime: body.incidentTime || "00:00",
+      mgrsCoordinate: body.mgrsCoordinate || "รอระบุพิกัด",
       latitude,
       longitude,
       village: body.village || null,
@@ -125,11 +135,12 @@ export async function PUT(
       subdistrict: body.subdistrict || null,
       district: body.district || null,
       province: body.province || null,
-      eventSummary: body.eventSummary,
-      behaviorSummary: body.behaviorSummary || null,
-      engagementBehavior: body.engagementBehavior || "ปะทะ+ยิงต่อสู้",
-      enemyAction: body.enemyAction || "ENEMY",
+      eventSummary: body.eventSummary || "[ฉบับร่าง] รอข้อมูลรายละเอียดเหตุการณ์ครบถ้วน",
+      behaviorSummary: finalBehaviorSummary,
+      engagementBehavior: body.engagementBehavior || "อื่นๆ",
+      enemyAction: body.enemyAction || "NO_ENEMY",
       casualties: Array.isArray(body.casualties) ? body.casualties : undefined,
+      dispatchMeta: body.dispatchMeta && typeof body.dispatchMeta === "object" ? body.dispatchMeta : undefined,
       updatedByUserId: auth.user?.id || null,
       updatedByUserName: auth.user?.name || null,
     });

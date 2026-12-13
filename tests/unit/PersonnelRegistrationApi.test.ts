@@ -61,7 +61,7 @@ describe("Personnel Registration (Add Personnel) API Tests", () => {
 
     const req = new NextRequest("http://localhost:3000/api/personnel", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-user-role": "ADMIN" },
       body: JSON.stringify(payload),
     });
 
@@ -92,7 +92,7 @@ describe("Personnel Registration (Add Personnel) API Tests", () => {
 
     const req = new NextRequest("http://localhost:3000/api/personnel", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-user-role": "ADMIN" },
       body: JSON.stringify(payload),
     });
 
@@ -116,7 +116,7 @@ describe("Personnel Registration (Add Personnel) API Tests", () => {
 
     const req = new NextRequest("http://localhost:3000/api/personnel", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-user-role": "ADMIN" },
       body: JSON.stringify(payload),
     });
 
@@ -143,7 +143,7 @@ describe("Personnel Registration (Add Personnel) API Tests", () => {
 
     const req = new NextRequest("http://localhost:3000/api/personnel", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-user-role": "ADMIN" },
       body: JSON.stringify(payload),
     });
 
@@ -169,7 +169,7 @@ describe("Personnel Registration (Add Personnel) API Tests", () => {
 
     const req = new NextRequest("http://localhost:3000/api/personnel", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-user-role": "ADMIN" },
       body: JSON.stringify(payload),
     });
 

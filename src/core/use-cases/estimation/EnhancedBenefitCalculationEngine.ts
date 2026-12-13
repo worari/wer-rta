@@ -69,16 +69,31 @@ export class EnhancedBenefitCalculationEngine {
             Object.values(military.categories).forEach((category: any) => {
                 category.items.forEach((item: any) => {
                     if (item.isEligible) {
+                        const freq = this.mapPaymentFrequency(item.paymentType);
+                        const amount = Number(item.amount) || 0;
+                        const monthlyAmountEquivalent =
+                            freq === PaymentFrequency.MONTHLY
+                                ? amount
+                                : freq === PaymentFrequency.ANNUAL
+                                ? Math.round(amount / 12)
+                                : 0;
+                        const annualAmountEquivalent =
+                            freq === PaymentFrequency.MONTHLY
+                                ? amount * 12
+                                : freq === PaymentFrequency.ANNUAL
+                                ? amount
+                                : 0;
+
                         mergedEligiblePrograms.push({
                             programId: `military-${item.ruleId}`,
                             programCode: item.ruleCode,
                             programName: item.ruleName,
                             category: this.mapMilitaryCategory(item.category),
                             isEligible: true,
-                            estimatedAmount: item.amount,
-                            frequency: this.mapPaymentFrequency(item.paymentType),
-                            monthlyAmountEquivalent: item.amount,
-                            annualAmountEquivalent: item.amount * 12,
+                            estimatedAmount: amount,
+                            frequency: freq,
+                            monthlyAmountEquivalent,
+                            annualAmountEquivalent,
                             eligibilityReasons: item.eligibilityNotes || ["มีสิทธิได้รับตามกฎเกณฑ์ทหาร"],
                             ineligibilityReasons: item.isEligible ? [] : ["ไม่ผ่านเกณฑ์การประเมิน"],
                             legalBasis: item.legalBasis || "กฎเกณฑ์ทหารบก",
@@ -92,15 +107,17 @@ export class EnhancedBenefitCalculationEngine {
 
         const totalMonthlyEstimate = mergedEligiblePrograms
             .filter(p => p.frequency === PaymentFrequency.MONTHLY)
-            .reduce((sum, p) => sum + p.estimatedAmount, 0);
+            .reduce((sum, p) => sum + (p.estimatedAmount || 0), 0);
 
-        const totalAnnualEstimate = mergedEligiblePrograms
-            .filter(p => p.frequency === PaymentFrequency.ONE_TIME || p.frequency === PaymentFrequency.PER_OCCURRENCE)
-            .reduce((sum, p) => sum + p.annualAmountEquivalent, 0);
+        const totalAnnualEstimate = mergedEligiblePrograms.reduce((sum, p) => {
+            if (p.frequency === PaymentFrequency.MONTHLY) return sum + (p.estimatedAmount || 0) * 12;
+            if (p.frequency === PaymentFrequency.ANNUAL) return sum + (p.estimatedAmount || 0);
+            return sum;
+        }, 0);
 
         const totalOneTimeEstimate = mergedEligiblePrograms
             .filter(p => p.frequency === PaymentFrequency.ONE_TIME)
-            .reduce((sum, p) => sum + p.estimatedAmount, 0);
+            .reduce((sum, p) => sum + (p.estimatedAmount || 0), 0);
 
         return {
             input,
@@ -139,8 +156,11 @@ export class EnhancedBenefitCalculationEngine {
     private static mapPaymentFrequency(paymentType: string): PaymentFrequency {
         const mapping: Record<string, PaymentFrequency> = {
             'LUMP_SUM': PaymentFrequency.ONE_TIME,
+            'ONE_TIME_LUMP_SUM': PaymentFrequency.ONE_TIME,
             'MONTHLY': PaymentFrequency.MONTHLY,
-            'ANNUAL': PaymentFrequency.PER_OCCURRENCE,
+            'MONTHLY_PENSION': PaymentFrequency.MONTHLY,
+            'ANNUAL': PaymentFrequency.ANNUAL,
+            'ANNUAL_GRANT': PaymentFrequency.ANNUAL,
             'ONE_TIME': PaymentFrequency.ONE_TIME,
         };
         return mapping[paymentType] || PaymentFrequency.ONE_TIME;
@@ -235,22 +255,39 @@ export class EnhancedBenefitCalculationEngine {
         averageAmount: number;
         categories: Record<string, number>;
     } {
-        const civilianCount = summary.eligiblePrograms.length;
-        const militaryCount = military?.categories ?
-            Object.values(military.categories).reduce((sum: number, cat: any) => sum + cat.itemCount, 0) : 0;
+        const existingMilitaryIds = new Set(
+            summary.eligiblePrograms
+                .filter((p) => p.programId?.startsWith("military-"))
+                .map((p) => p.programId)
+        );
+        const civilianCount = summary.eligiblePrograms.length - existingMilitaryIds.size;
 
-        const allPrograms = [...summary.eligiblePrograms];
+        const allPrograms: Array<BenefitEligibilityResult | any> = [...summary.eligiblePrograms];
+        let extraMilitaryCount = 0;
         if (military?.categories) {
             Object.values(military.categories).forEach((cat: any) => {
-                allPrograms.push(...cat.items.filter((item: any) => item.isEligible));
+                (cat.items || [])
+                    .filter((item: any) => item.isEligible)
+                    .forEach((item: any) => {
+                        const milId = `military-${item.ruleId}`;
+                        if (!existingMilitaryIds.has(milId)) {
+                            allPrograms.push(item);
+                            extraMilitaryCount += 1;
+                        }
+                    });
             });
         }
 
-        const totalAmount = allPrograms.reduce((sum, program) => sum + program.estimatedAmount, 0);
+        const militaryCount = existingMilitaryIds.size + extraMilitaryCount;
+        const totalAmount = allPrograms.reduce(
+            (sum, program) => sum + Number(program.estimatedAmount ?? program.amount ?? 0),
+            0
+        );
         const averageAmount = allPrograms.length > 0 ? totalAmount / allPrograms.length : 0;
 
         const categories = allPrograms.reduce((acc, program) => {
-            acc[program.category] = (acc[program.category] || 0) + 1;
+            const catKey = String(program.category || "UNKNOWN");
+            acc[catKey] = (acc[catKey] || 0) + 1;
             return acc;
         }, {} as Record<string, number>);
 

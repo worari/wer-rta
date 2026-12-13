@@ -55,8 +55,17 @@ import {
   FileText,
   Database,
   Loader2,
+  ZoomIn,
+  ZoomOut,
+  X,
+  Camera,
+  User,
+  Printer,
+  FileSpreadsheet,
 } from "lucide-react";
 import Link from "next/link";
+import { PersonnelCommanderSummaryModal } from "./PersonnelCommanderSummaryModal";
+import { exportCommanderSummaryExcel } from "@/presentation/lib/commander-excel-export";
 import {
   SALARY_LEVEL_OPTIONS,
   SALARY_STEP_OPTIONS,
@@ -332,6 +341,41 @@ export function PersonnelTable() {
   const [newTotalDays, setNewTotalDays] = useState(0);
   const [newAppointmentDate, setNewAppointmentDate] = useState("");
   const [newProfilePhotoUrl, setNewProfilePhotoUrl] = useState<string>("");
+  const [photoZoomTarget, setPhotoZoomTarget] = useState<{
+    url: string;
+    fullName: string;
+    militaryId?: string;
+    unit?: string;
+  } | null>(null);
+  const [photoZoomLevel, setPhotoZoomLevel] = useState<number>(1);
+  const [commanderSummaryTarget, setCommanderSummaryTarget] = useState<MilitaryPersonnelRecord | null>(null);
+
+  const compressProfilePhoto = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("ไม่สามารถอ่านไฟล์รูปภาพได้"));
+      reader.onload = () => {
+        const img = new window.Image();
+        img.onerror = () => resolve(String(reader.result));
+        img.onload = () => {
+          const maxDim = 640;
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(String(reader.result));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.84));
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+  };
   const [newDocumentAttachments, setNewDocumentAttachments] = useState<Array<{ name: string; type: string; size: number; dataUrl?: string }>>([]);
 
   // ── PFM Search State (เชื่อมต่อระบบ PFM API: pfm.rta.mi.th) ──
@@ -1799,6 +1843,17 @@ export function PersonnelTable() {
         <div className="flex items-center gap-2">
           <Button
             size="sm"
+            variant="outline"
+            className="border-emerald-500 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-950/50 text-xs gap-1.5 shadow-xs"
+            onClick={() => exportCommanderSummaryExcel(filteredList)}
+            disabled={filteredList.length === 0}
+            title="ส่งออกไฟล์ Excel 4 ชีต (ข้อมูลกำลังพล, สาแหรกครอบครัว, ทายาท, หนังสือแสดงเจตนา) สำหรับนำเสนอ ผบช."
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            ส่งออก Excel นำเสนอ ผบช. ({filteredList.length})
+          </Button>
+          <Button
+            size="sm"
             className="bg-[#1b4332] hover:bg-[#143426] text-white text-xs gap-1.5 shadow-xs"
             onClick={() => setIsAddModalOpen(true)}
           >
@@ -1993,32 +2048,68 @@ export function PersonnelTable() {
                       {(safeCurrentPage - 1) * pageSize + idx + 1}
                     </TableCell>
                     <TableCell className="py-2.5">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-xs text-slate-900 dark:text-slate-100">
-                            {p.rankAbbr} {p.firstName} {p.lastName}
-                          </span>
-                          {p.conscriptionBatch ? (
-                            <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 border-amber-400 text-amber-700 bg-amber-50 dark:bg-amber-950/40">
-                              ผลัด {p.conscriptionBatch}
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <div className="flex flex-col gap-0.5 text-[10px] text-muted-foreground font-mono">
-                          <span className="text-slate-700 dark:text-slate-300 font-semibold">
-                            เลขทหาร: {p.militaryId}
-                          </span>
-                          <span>
-                            บัตร ปชช.: {p.citizenId || "-"}
-                          </span>
-                        </div>
-                        {(p.age || p.phone) && (
-                          <div className="text-[10px] text-muted-foreground">
-                            {p.age ? `อายุ ${p.age} ปี` : ""}
-                            {p.age && p.phone ? " • " : ""}
-                            {p.phone ? `โทร: ${p.phone}` : ""}
+                      <div className="flex items-start gap-2.5">
+                        {/* Profile Photo Thumbnail (Click to Zoom Popup Modal) */}
+                        {p.profilePhotoUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPhotoZoomLevel(1);
+                              setPhotoZoomTarget({
+                                url: p.profilePhotoUrl!,
+                                fullName: `${p.rankAbbr} ${p.firstName} ${p.lastName}`,
+                                militaryId: p.militaryId,
+                                unit: p.fieldUnit || p.normalUnit,
+                              });
+                            }}
+                            className="group relative h-11 w-11 shrink-0 rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 shadow-xs focus:outline-none focus:ring-2 focus:ring-[#1877F2]"
+                            title="คลิกเพื่อดูรูปประจำตัวขนาดขยาย"
+                          >
+                            <img
+                              src={p.profilePhotoUrl}
+                              alt={`${p.rankAbbr} ${p.firstName}`}
+                              className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-110"
+                            />
+                            <span className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center">
+                              <ZoomIn className="h-4 w-4 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
+                            </span>
+                          </button>
+                        ) : (
+                          <div
+                            className="h-11 w-11 shrink-0 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 flex items-center justify-center text-slate-400"
+                            title="ยังไม่มีรูปประจำตัว"
+                          >
+                            <User className="h-5 w-5" />
                           </div>
                         )}
+
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-xs text-slate-900 dark:text-slate-100">
+                              {p.rankAbbr} {p.firstName} {p.lastName}
+                            </span>
+                            {p.conscriptionBatch ? (
+                              <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 border-amber-400 text-amber-700 bg-amber-50 dark:bg-amber-950/40">
+                                ผลัด {p.conscriptionBatch}
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <div className="flex flex-col gap-0.5 text-[10px] text-muted-foreground font-mono">
+                            <span className="text-slate-700 dark:text-slate-300 font-semibold">
+                              เลขทหาร: {p.militaryId}
+                            </span>
+                            <span>
+                              บัตร ปชช.: {p.citizenId || "-"}
+                            </span>
+                          </div>
+                          {(p.age || p.phone) && (
+                            <div className="text-[10px] text-muted-foreground">
+                              {p.age ? `อายุ ${p.age} ปี` : ""}
+                              {p.age && p.phone ? " • " : ""}
+                              {p.phone ? `โทร: ${p.phone}` : ""}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </TableCell>
                     <TableCell className="text-xs py-2.5">
@@ -2107,6 +2198,16 @@ export function PersonnelTable() {
                         >
                           <Eye className="h-3.5 w-3.5" />
                           ดูประวัติ
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-[11px] px-2 gap-1 border-blue-300 text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:text-blue-300 dark:hover:bg-blue-950/50"
+                          onClick={() => setCommanderSummaryTarget(p)}
+                          title="พรีวิวและพิมพ์ใบสรุปนำเสนอ ผบช. (A4) พร้อมรูปบ้านพัก 3 รูป และส่งออก Excel"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          สรุป ผบช.
                         </Button>
                         <Button
                           size="sm"
@@ -2264,45 +2365,82 @@ export function PersonnelTable() {
           {selectedPersonnel && (
             <div className="space-y-3.5 py-2 text-xs">
               {/* 1. ข้อมูลส่วนบุคคลและอัตลักษณ์ */}
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2">
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
                 <span className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 text-xs">
                   <Users className="h-4 w-4 text-emerald-600" />
                   1. ข้อมูลส่วนบุคคลและอัตลักษณ์กำลังพล
                 </span>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
-                  <div>
-                    <span className="text-[10px] text-muted-foreground block">ยศและชื่อ-สกุล:</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">{selectedPersonnel.rankAbbr} {selectedPersonnel.firstName} {selectedPersonnel.lastName}</span>
+                <div className="flex flex-col sm:flex-row items-start gap-4 pt-1">
+                  {/* Profile Portrait Photo (Click to Zoom) */}
+                  <div className="shrink-0">
+                    {selectedPersonnel.profilePhotoUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPhotoZoomLevel(1);
+                          setPhotoZoomTarget({
+                            url: selectedPersonnel.profilePhotoUrl!,
+                            fullName: `${selectedPersonnel.rankAbbr} ${selectedPersonnel.firstName} ${selectedPersonnel.lastName}`,
+                            militaryId: selectedPersonnel.militaryId,
+                            unit: selectedPersonnel.fieldUnit || selectedPersonnel.normalUnit,
+                          });
+                        }}
+                        className="group relative h-28 w-24 rounded-xl overflow-hidden border-2 border-slate-300 dark:border-slate-700 shadow-md focus:outline-none focus:ring-2 focus:ring-[#1877F2]"
+                        title="คลิกเพื่อดูรูปประจำตัวขนาดขยาย"
+                      >
+                        <img
+                          src={selectedPersonnel.profilePhotoUrl}
+                          alt={`${selectedPersonnel.rankAbbr} ${selectedPersonnel.firstName}`}
+                          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                        />
+                        <span className="absolute inset-0 bg-black/0 group-hover:bg-black/45 transition-colors flex flex-col items-center justify-center gap-0.5 text-white opacity-0 group-hover:opacity-100">
+                          <ZoomIn className="h-4 w-4" />
+                          <span className="text-[9px] font-semibold">ขยายรูป</span>
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="h-28 w-24 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 flex flex-col items-center justify-center text-slate-400 gap-1">
+                        <User className="h-7 w-7" />
+                        <span className="text-[9px]">ไม่มีรูปถ่าย</span>
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <span className="text-[10px] text-muted-foreground block">เลขประจำตัวทหาร:</span>
-                    <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">{selectedPersonnel.militaryId}</span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-muted-foreground block">เลขประจำตัวประชาชน:</span>
-                    <span className="font-mono">{selectedPersonnel.citizenId || "-"}</span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-muted-foreground block">วันเดือนปีเกิด / อายุ:</span>
-                    <span>{formatThaiBE(selectedPersonnel.dateOfBirth)} (อายุ {selectedPersonnel.age || "-"} ปี)</span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-muted-foreground block">สถานภาพ / ศาสนา:</span>
-                    <span>{selectedPersonnel.maritalStatus || "โสด"} / {selectedPersonnel.religion || "พุทธ"}</span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-muted-foreground block">เบอร์โทรศัพท์:</span>
-                    <span>{selectedPersonnel.phone || "-"}</span>
-                  </div>
-                  {selectedPersonnel.conscriptionBatch ? (
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 flex-1 w-full">
                     <div>
-                      <span className="text-[10px] text-muted-foreground block">ผลัดทหาร:</span>
-                      <span className="font-bold text-amber-600">ผลัดที่ {selectedPersonnel.conscriptionBatch}</span>
+                      <span className="text-[10px] text-muted-foreground block">ยศและชื่อ-สกุล:</span>
+                      <span className="font-bold text-slate-800 dark:text-slate-200">{selectedPersonnel.rankAbbr} {selectedPersonnel.firstName} {selectedPersonnel.lastName}</span>
                     </div>
-                  ) : null}
-                  <div>
-                    <span className="text-[10px] text-muted-foreground block">เหล่าทัพ:</span>
-                    <span className="font-bold">กองทัพบก (RTA)</span>
+                    <div>
+                      <span className="text-[10px] text-muted-foreground block">เลขประจำตัวทหาร:</span>
+                      <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">{selectedPersonnel.militaryId}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-muted-foreground block">เลขประจำตัวประชาชน:</span>
+                      <span className="font-mono">{selectedPersonnel.citizenId || "-"}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-muted-foreground block">วันเดือนปีเกิด / อายุ:</span>
+                      <span>{formatThaiBE(selectedPersonnel.dateOfBirth)} (อายุ {selectedPersonnel.age || "-"} ปี)</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-muted-foreground block">สถานภาพ / ศาสนา:</span>
+                      <span>{selectedPersonnel.maritalStatus || "โสด"} / {selectedPersonnel.religion || "พุทธ"}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-muted-foreground block">เบอร์โทรศัพท์:</span>
+                      <span>{selectedPersonnel.phone || "-"}</span>
+                    </div>
+                    {selectedPersonnel.conscriptionBatch ? (
+                      <div>
+                        <span className="text-[10px] text-muted-foreground block">ผลัดทหาร:</span>
+                        <span className="font-bold text-amber-600">ผลัดที่ {selectedPersonnel.conscriptionBatch}</span>
+                      </div>
+                    ) : null}
+                    <div>
+                      <span className="text-[10px] text-muted-foreground block">เหล่าทัพ:</span>
+                      <span className="font-bold">กองทัพบก (RTA)</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2746,8 +2884,11 @@ export function PersonnelTable() {
                   )}
 
                   {/* รูปประจำตัวกำลังพล */}
-                  <div className="space-y-1 col-span-2 pt-1 border-t border-slate-200/60 dark:border-slate-800/60">
-                    <Label className="text-xs font-medium">รูปประจำตัวกำลังพล</Label>
+                  <div className="space-y-1.5 col-span-2 pt-2 border-t border-slate-200/60 dark:border-slate-800/60">
+                    <Label className="text-xs font-medium flex items-center gap-1.5">
+                      <Camera className="h-3.5 w-3.5 text-blue-500" />
+                      รูปประจำตัวกำลังพล (รองรับ .JPG, .PNG, .WEBP ย่อขนาดอัตโนมัติ)
+                    </Label>
                     <div className="flex items-center gap-3">
                       <Input
                         type="file"
@@ -2755,13 +2896,43 @@ export function PersonnelTable() {
                         onChange={async (e) => {
                           const files = e.target.files ?? [];
                           if (!files[0]) return;
-                          const dataUrl = await readFileToDataUrl(files[0]);
+                          const dataUrl = await compressProfilePhoto(files[0]);
                           setEditingPersonnel((prev) => prev ? ({ ...prev, profilePhotoUrl: dataUrl }) : null);
+                          e.target.value = "";
                         }}
                         className="h-8 text-xs flex-1"
                       />
                       {editingPersonnel.profilePhotoUrl ? (
-                        <img src={editingPersonnel.profilePhotoUrl} alt="profile" className="h-10 w-10 rounded-md object-cover border shrink-0 shadow-sm" />
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPhotoZoomLevel(1);
+                              setPhotoZoomTarget({
+                                url: editingPersonnel.profilePhotoUrl!,
+                                fullName: `${editingPersonnel.rankAbbr || ""} ${editingPersonnel.firstName || ""} ${editingPersonnel.lastName || ""}`.trim(),
+                                militaryId: editingPersonnel.militaryId,
+                                unit: editingPersonnel.fieldUnit || editingPersonnel.normalUnit,
+                              });
+                            }}
+                            className="relative group h-11 w-11 rounded-lg overflow-hidden border shadow-sm"
+                            title="คลิกเพื่อดูภาพขยาย"
+                          >
+                            <img src={editingPersonnel.profilePhotoUrl} alt="profile" className="h-full w-full object-cover" />
+                            <span className="absolute inset-0 bg-black/0 group-hover:bg-black/40 flex items-center justify-center">
+                              <ZoomIn className="h-3.5 w-3.5 text-white opacity-0 group-hover:opacity-100" />
+                            </span>
+                          </button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setEditingPersonnel((prev) => prev ? ({ ...prev, profilePhotoUrl: "" }) : null)}
+                            className="h-7 px-2 text-[10px] text-rose-500 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                          >
+                            ลบรูป
+                          </Button>
+                        </div>
                       ) : null}
                     </div>
                   </div>
@@ -3800,8 +3971,11 @@ export function PersonnelTable() {
                 )}
 
                 {/* ── รูปประจำตัวกำลังพล ── */}
-                <div className="space-y-1 col-span-2 pt-1 border-t border-slate-200/60 dark:border-slate-800/60">
-                  <Label className="text-xs font-medium">รูปประจำตัวกำลังพล</Label>
+                <div className="space-y-1.5 col-span-2 pt-2 border-t border-slate-200/60 dark:border-slate-800/60">
+                  <Label className="text-xs font-medium flex items-center gap-1.5">
+                    <Camera className="h-3.5 w-3.5 text-blue-500" />
+                    รูปประจำตัวกำลังพล (รองรับ .JPG, .PNG, .WEBP ย่อขนาดอัตโนมัติ)
+                  </Label>
                   <div className="flex items-center gap-3">
                     <Input
                       type="file"
@@ -3809,13 +3983,43 @@ export function PersonnelTable() {
                       onChange={async (e) => {
                         const files = e.target.files ?? [];
                         if (!files[0]) return;
-                        const dataUrl = await readFileToDataUrl(files[0]);
+                        const dataUrl = await compressProfilePhoto(files[0]);
                         setNewProfilePhotoUrl(dataUrl);
+                        e.target.value = "";
                       }}
                       className="h-8 text-xs flex-1"
                     />
                     {newProfilePhotoUrl ? (
-                      <img src={newProfilePhotoUrl} alt="profile" className="h-10 w-10 rounded-md object-cover border shrink-0 shadow-sm" />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPhotoZoomLevel(1);
+                            setPhotoZoomTarget({
+                              url: newProfilePhotoUrl,
+                              fullName: `${newRankAbbr} ${newFirstName} ${newLastName}`.trim() || "รูปประจำตัวกำลังพลใหม่",
+                              militaryId: newMilitaryId,
+                              unit: newFieldUnit || newNormalUnit,
+                            });
+                          }}
+                          className="relative group h-11 w-11 rounded-lg overflow-hidden border shadow-sm"
+                          title="คลิกเพื่อดูภาพขยาย"
+                        >
+                          <img src={newProfilePhotoUrl} alt="profile" className="h-full w-full object-cover" />
+                          <span className="absolute inset-0 bg-black/0 group-hover:bg-black/40 flex items-center justify-center">
+                            <ZoomIn className="h-3.5 w-3.5 text-white opacity-0 group-hover:opacity-100" />
+                          </span>
+                        </button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setNewProfilePhotoUrl("")}
+                          className="h-7 px-2 text-[10px] text-rose-500 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                        >
+                          ลบรูป
+                        </Button>
+                      </div>
                     ) : null}
                   </div>
                 </div>
@@ -4324,6 +4528,82 @@ export function PersonnelTable() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* ── Profile Photo Zoom Lightbox Popup Modal ── */}
+      {photoZoomTarget && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPhotoZoomTarget(null)}
+        >
+          <div
+            className="relative max-w-2xl w-full bg-slate-900 rounded-2xl overflow-hidden border border-slate-700 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-white truncate">{photoZoomTarget.fullName}</p>
+                <p className="text-[11px] text-slate-400 truncate">
+                  {photoZoomTarget.militaryId ? `เลขประจำตัวทหาร: ${photoZoomTarget.militaryId}` : ""}
+                  {photoZoomTarget.militaryId && photoZoomTarget.unit ? " • " : ""}
+                  {photoZoomTarget.unit || ""}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPhotoZoomLevel((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
+                  className="h-7 w-7 p-0 border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+                  title="ย่อ"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </Button>
+                <span className="text-[11px] font-mono text-slate-300 w-11 text-center">
+                  {Math.round(photoZoomLevel * 100)}%
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPhotoZoomLevel((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
+                  className="h-7 w-7 p-0 border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+                  title="ขยาย"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setPhotoZoomTarget(null)}
+                  className="h-7 w-7 p-0 text-slate-400 hover:text-white hover:bg-slate-800 ml-1"
+                  title="ปิด"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+
+            {/* Zoomable Image Stage */}
+            <div className="bg-black/90 flex items-center justify-center overflow-auto max-h-[75vh] min-h-[320px] p-4">
+              <img
+                src={photoZoomTarget.url}
+                alt={photoZoomTarget.fullName}
+                style={{ transform: `scale(${photoZoomLevel})`, transformOrigin: "center center" }}
+                className="max-h-[68vh] max-w-full object-contain rounded-lg transition-transform duration-150 select-none"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Executive Commander Briefing A4 Print Preview & Excel Export Modal ── */}
+      <PersonnelCommanderSummaryModal
+        personnel={commanderSummaryTarget}
+        onClose={() => setCommanderSummaryTarget(null)}
+      />
     </div>
   );
 }

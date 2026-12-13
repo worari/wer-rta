@@ -62,3 +62,14 @@ export function formatNationalId(id: string): string {
   if (clean.length !== 13) return id;
   return `${clean.slice(0, 1)}-${clean.slice(1, 5)}-${clean.slice(5, 10)}-${clean.slice(10, 12)}-${clean.slice(12)}`;
 }
+
+export function withBasePath(path: string): string {
+  const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || "/wer-rta").replace(/\/$/, "");
+  if (!path) return basePath;
+  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  if (basePath && (normalized === basePath || normalized.startsWith(`${basePath}/`))) {
+    return normalized;
+  }
+  return `${basePath}${normalized}`;
+}

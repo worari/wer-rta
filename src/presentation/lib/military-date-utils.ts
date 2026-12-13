@@ -100,15 +100,16 @@ export function calculateServiceTime(
 }
 
 /**
- * Calculate total service time = normal service + multiplier service.
- * Multiplier service is counted as 2x per regulation (1 year of field service = 2 years total).
+ * Calculate total service time = normal service + additional multiplier credit.
+ * Since normal service already counts the field period 1x, adding 1x additional credit
+ * yields 2x total service credit for field service per regulation.
  */
 export function calculateTotalServiceTime(
     normal: ServiceTimeBreakdown,
     multiplier: ServiceTimeBreakdown,
     options: { multiplierFactor?: number } = {}
 ): ServiceTimeBreakdown {
-    const factor = options.multiplierFactor ?? 2;
+    const factor = options.multiplierFactor ?? 1;
 
     // Convert everything to days approximated for total calculation
     const normalDays = normal.years * 365 + normal.months * 30 + normal.days;

@@ -5,28 +5,27 @@
 @tailwind utilities;
 
 @layer base {
-  /* Official Royal Thai Government Blue Theme (Facebook-inspired Dark Navy & Vibrant Blue) - No Light Mode */
-  :root,
-  .dark {
-    --background: 220 49% 10%;
-    --foreground: 216 45% 96%;
-    --card: 219 42% 15%;
-    --card-foreground: 216 45% 96%;
-    --popover: 219 42% 17%;
-    --popover-foreground: 216 45% 96%;
-    --primary: 214 89% 52%;
+  /* Official Royal Thai Government Indigo-Blue & White Theme (ฟ้าคราม - ขาว สุภาพทางการราชการ) */
+  :root {
+    --background: 214 38% 97%;
+    --foreground: 222 47% 14%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 14%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 14%;
+    --primary: 222 65% 33%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 219 41% 21%;
-    --secondary-foreground: 216 45% 96%;
-    --muted: 219 38% 19%;
-    --muted-foreground: 215 30% 72%;
-    --accent: 217 48% 24%;
-    --accent-foreground: 216 45% 96%;
-    --destructive: 0 72% 51%;
+    --secondary: 214 38% 93%;
+    --secondary-foreground: 222 55% 24%;
+    --muted: 214 32% 94%;
+    --muted-foreground: 215 20% 42%;
+    --accent: 214 60% 94%;
+    --accent-foreground: 222 65% 30%;
+    --destructive: 0 72% 48%;
     --destructive-foreground: 0 0% 100%;
-    --border: 218 39% 25%;
-    --input: 218 39% 25%;
-    --ring: 214 89% 52%;
+    --border: 214 28% 86%;
+    --input: 214 28% 84%;
+    --ring: 221 72% 42%;
     --radius: 0.5rem;
   }
 }
@@ -36,10 +35,12 @@
     @apply border-border;
   }
   html {
-    color-scheme: dark;
+    color-scheme: light;
   }
   body {
-    @apply bg-background text-foreground font-sans antialiased;
+    @apply text-foreground font-sans antialiased;
+    background: linear-gradient(135deg, #e5f2f0 0%, #e9f2f7 48%, #e3ecfa 100%);
+    background-attachment: fixed;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 }
@@ -50,14 +51,14 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0d1526;
+  background: #eef2f7;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(59, 130, 246, 0.35);
+  background: rgba(30, 58, 138, 0.28);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(59, 130, 246, 0.6);
+  background: rgba(30, 58, 138, 0.5);
 }
 
 @media print {

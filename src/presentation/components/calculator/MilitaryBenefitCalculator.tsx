@@ -14,7 +14,7 @@ import { Input } from "@/presentation/components/ui/input";
 import { Label } from "@/presentation/components/ui/label";
 import { Progress } from "@/presentation/components/ui/progress";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/presentation/components/ui/tabs";
-import { formatCurrency } from "@/presentation/lib/utils";
+import { formatCurrency, withBasePath } from "@/presentation/lib/utils";
 import {
   calculateServiceTime,
   calculateTotalServiceTime,
@@ -242,7 +242,7 @@ export function MilitaryBenefitCalculator() {
       months: Number(multiplierMonths) || 0,
       days: Number(multiplierDays) || 0,
     };
-    const total = calculateTotalServiceTime(normal, multiplier, { multiplierFactor: 2 });
+    const total = calculateTotalServiceTime(normal, multiplier, { multiplierFactor: 1 });
 
     setServiceYearsNormal(normal.years);
     setServiceMonthsNormal(normal.months);
@@ -789,7 +789,7 @@ export function MilitaryBenefitCalculator() {
       const responseHash = res.headers.get("x-verification-hash") || "";
       const responseVerifyUrl =
         res.headers.get("x-verify-url") ||
-        `${window.location.origin}/verify?code=${encodeURIComponent(responseCode)}${responseHash ? `&hash=${encodeURIComponent(responseHash)}` : ""}`;
+        `${window.location.origin}${withBasePath(`/verify?code=${encodeURIComponent(responseCode)}${responseHash ? `&hash=${encodeURIComponent(responseHash)}` : ""}`)}`;
 
       setLastVerification({
         code: responseCode,

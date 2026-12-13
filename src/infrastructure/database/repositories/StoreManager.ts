@@ -6,7 +6,7 @@ import { BenefitTrackingEntity } from "@/core/domain/entities/BenefitTracking";
 import { UserEntity } from "@/core/domain/entities/User";
 import { AuditLogEntity } from "@/core/domain/entities/AuditLog";
 import { BenefitEstimateRecord } from "@/core/domain/repositories/IEstimateRepository";
-import { Role, ApplicationStatus, ApprovalDecision, VulnerabilityLevel } from "@/core/domain/value-objects/enums";
+import { Role, ApplicationStatus, ApprovalDecision, BenefitTrackingStatus, VulnerabilityLevel } from "@/core/domain/value-objects/enums";
 import bcrypt from "bcryptjs";
 
 /**
@@ -187,13 +187,13 @@ class EnterpriseStore {
 
     // Initialize Benefit Tracking from applications
     this.benefitTrackings = this.applications.slice(0, 6).map((app, idx) => {
-      const statuses = [
-        ApplicationStatus.APPROVED,
-        ApplicationStatus.DISBURSED,
-        ApplicationStatus.SUBMITTED,
-        ApplicationStatus.UNDER_REVIEW,
-        ApplicationStatus.REJECTED,
-        ApplicationStatus.APPROVED,
+      const statuses: BenefitTrackingStatus[] = [
+        BenefitTrackingStatus.APPROVED,
+        BenefitTrackingStatus.DISBURSED,
+        BenefitTrackingStatus.PENDING,
+        BenefitTrackingStatus.UNDER_REVIEW,
+        BenefitTrackingStatus.REJECTED,
+        BenefitTrackingStatus.APPROVED,
       ];
       const status = statuses[idx % statuses.length];
       return {
@@ -211,16 +211,16 @@ class EnterpriseStore {
         benefitName: app.programName || "สิทธิประโยชน์",
         benefitCategory: (app.programCategory as any) || "LIVING_ALLOWANCE",
         requestedAmount: app.requestedAmount,
-        approvedAmount: status === ApplicationStatus.REJECTED ? null : app.requestedAmount * 0.9,
-        disbursedAmount: status === ApplicationStatus.DISBURSED ? app.requestedAmount * 0.9 : null,
-        status: status as any,
+        approvedAmount: status === BenefitTrackingStatus.REJECTED ? null : app.requestedAmount * 0.9,
+        disbursedAmount: status === BenefitTrackingStatus.DISBURSED ? app.requestedAmount * 0.9 : null,
+        status,
         submissionDate: app.submissionDate,
-        approvalDate: [ApplicationStatus.APPROVED, ApplicationStatus.DISBURSED].includes(status) ? new Date() : null,
-        disbursementDate: status === ApplicationStatus.DISBURSED ? new Date() : null,
-        receivedDate: status === ApplicationStatus.DISBURSED ? new Date() : null,
-        rejectionDate: status === ApplicationStatus.REJECTED ? new Date() : null,
+        approvalDate: [BenefitTrackingStatus.APPROVED, BenefitTrackingStatus.DISBURSED].includes(status) ? new Date() : null,
+        disbursementDate: status === BenefitTrackingStatus.DISBURSED ? new Date() : null,
+        receivedDate: status === BenefitTrackingStatus.DISBURSED ? new Date() : null,
+        rejectionDate: status === BenefitTrackingStatus.REJECTED ? new Date() : null,
         expectedReceiveDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-        paymentReference: status === ApplicationStatus.DISBURSED ? `PAY-${idx + 1}` : null,
+        paymentReference: status === BenefitTrackingStatus.DISBURSED ? `PAY-${idx + 1}` : null,
         paymentMethod: "โอนเงินผ่านบัญชีธนาคาร",
         bankName: "ธนาคารกรุงไทย",
         bankAccountNumber: "123-4-56789-0",

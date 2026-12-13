@@ -16,6 +16,29 @@ export async function PATCH(
     const { id } = await params;
     const body = await req.json();
 
+    // Prevent non-SUPERADMIN from promoting to SUPERADMIN or modifying a SUPERADMIN target
+    if (body.role === Role.SUPERADMIN && auth.user?.role !== Role.SUPERADMIN) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden: เฉพาะ SUPERADMIN เท่านั้นที่สามารถกำหนดสิทธิ์ SUPERADMIN ได้" },
+        { status: 403 }
+      );
+    }
+
+    let targetRole: string | undefined;
+    try {
+      const targetUser = await prisma.user.findUnique({ where: { id }, select: { role: true } });
+      targetRole = targetUser?.role;
+    } catch {
+      targetRole = storeManager.users.find((u) => u.id === id)?.role;
+    }
+
+    if (targetRole === Role.SUPERADMIN && auth.user?.role !== Role.SUPERADMIN) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden: ไม่สามารถแก้ไขบัญชี SUPERADMIN ได้" },
+        { status: 403 }
+      );
+    }
+
     let updatedUser: any = null;
     try {
       updatedUser = await prisma.user.update({
@@ -86,6 +109,21 @@ export async function DELETE(
     if (!auth.authorized) return auth.response!;
 
     const { id } = await params;
+
+    let targetRole: string | undefined;
+    try {
+      const targetUser = await prisma.user.findUnique({ where: { id }, select: { role: true } });
+      targetRole = targetUser?.role;
+    } catch {
+      targetRole = storeManager.users.find((u) => u.id === id)?.role;
+    }
+
+    if (targetRole === Role.SUPERADMIN && auth.user?.role !== Role.SUPERADMIN) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden: ไม่สามารถลบบัญชี SUPERADMIN ได้" },
+        { status: 403 }
+      );
+    }
 
     try {
       await prisma.user.delete({ where: { id } });

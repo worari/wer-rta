@@ -7,8 +7,8 @@ export const metadata: Metadata = {
   description:
     "ระบบสารสนเทศเพื่อการบริหารจัดการสิทธิและสวัสดิการกำลังพล กองทัพบก (WeR-RTA) บันทึกกำลังพลราชการสายสนาม จชต. กองกำลังป้องกันชายแดน พื้นที่เสี่ยงภัย ตามคำสั่งรับรอง ศปก.ทบ. รายงานการสูญเสีย กพ.4 / กพ.3 ประมาณการสิทธิ 4 หมวด และติดตามสิทธิสวัสดิการจนปิดจบขั้นตอน",
   icons: {
-    icon: "/images/logo.png",
-    apple: "/images/logo.png",
+    icon: `${process.env.NEXT_PUBLIC_BASE_PATH || "/wer-rta"}/images/logo.png`,
+    apple: `${process.env.NEXT_PUBLIC_BASE_PATH || "/wer-rta"}/images/logo.png`,
   },
   keywords: [
     "WeR-RTA",
@@ -37,7 +37,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="th" className="dark" suppressHydrationWarning>
+    <html lang="th" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -46,7 +46,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-screen bg-[#0d1526] text-slate-100 font-sans antialiased selection:bg-[#1877F2] selection:text-white">
+      <body className="min-h-screen bg-gradient-to-br from-[#e5f2f0] via-[#e9f2f7] to-[#e3ecfa] bg-fixed text-slate-900 font-sans antialiased selection:bg-[#0f4c5c] selection:text-white">
         <Providers>{children}</Providers>
       </body>
     </html>

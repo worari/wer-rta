@@ -14,28 +14,28 @@ interface AppHeaderProps {
 
 export function AppHeader({ onToggleSidebar }: AppHeaderProps) {
   return (
-    <header className="sticky top-0 z-40 w-full border-b bg-[#162136] border-[#283b5c] shadow-sm">
-      {/* Official Government Blue & Gold Top Bar Stripe */}
-      <div className="h-1 w-full bg-[#1877F2] flex">
-        <div className="h-full w-28 bg-amber-400" />
+    <header className="sticky top-0 z-40 w-full border-b bg-gradient-to-r from-[#0f4c5c] via-[#154c79] to-[#1e3a8a] border-teal-900/30 shadow-md">
+      {/* Official Royal Indigo & Gold Top Bar Stripe */}
+      <div className="h-1 w-full bg-blue-400/40 flex">
+        <div className="h-full w-32 bg-amber-400" />
       </div>
 
-      <div className="flex h-16 items-center justify-between px-4 sm:px-6">
-        <div className="flex items-center gap-3">
+      <div className="flex h-16 items-center justify-between px-3 sm:px-6">
+        <div className="flex items-center gap-2.5 sm:gap-3">
           <Button
             variant="ghost"
             size="icon"
-            className="md:hidden text-slate-200 hover:bg-[#1f2e4a]"
+            className="md:hidden text-white hover:bg-white/15"
             onClick={onToggleSidebar}
             aria-label="Toggle Sidebar"
           >
             <Menu className="h-5 w-5" />
           </Button>
 
-          <Link href="/dashboard" className="flex items-center gap-3">
-            <div className="relative h-11 w-11 rounded-full overflow-hidden border-2 border-blue-400/50 bg-[#0d1526] shrink-0 shadow-sm">
+          <Link href="/dashboard" className="flex items-center gap-2.5 sm:gap-3">
+            <div className="relative h-10 w-10 sm:h-11 sm:w-11 rounded-full overflow-hidden border-2 border-white/70 bg-white shrink-0 shadow-sm">
               <Image
-                src="/images/logo.png"
+                src={`${process.env.NEXT_PUBLIC_BASE_PATH || "/wer-rta"}/images/logo.png`}
                 alt="ตรากรมกำลังพลทหารบก"
                 fill
                 sizes="44px"
@@ -51,7 +51,7 @@ export function AppHeader({ onToggleSidebar }: AppHeaderProps) {
                 <span className="text-xs font-semibold text-blue-200 hidden md:inline">
                   : บริหารจัดการสิทธิและสวัสดิการกำลังพล
                 </span>
-                <Badge variant="army" className="text-[10px] font-semibold uppercase tracking-wider py-0 px-2">
+                <Badge variant="army" className="text-[10px] font-semibold uppercase tracking-wider py-0 px-2 bg-white/15 border-white/30 text-blue-100">
                   ศปก.ทบ. • กพ.ทบ.
                 </Badge>
               </div>
@@ -67,7 +67,7 @@ export function AppHeader({ onToggleSidebar }: AppHeaderProps) {
           <Link href="/calculator">
             <Button
               size="sm"
-              className="bg-[#1877F2] hover:bg-[#166fe5] text-white flex items-center gap-1.5 text-xs sm:text-sm font-medium rounded-md shadow-xs border-0"
+              className="bg-white/15 hover:bg-white/25 text-white flex items-center gap-1.5 text-xs sm:text-sm font-medium rounded-md shadow-xs border border-white/30"
             >
               <Calculator className="h-4 w-4 text-amber-300" />
               <span className="hidden sm:inline">คำนวณสิทธิ 4 หมวด</span>

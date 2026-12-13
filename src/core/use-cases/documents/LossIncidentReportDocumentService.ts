@@ -18,6 +18,7 @@ import fontkit from "@pdf-lib/fontkit";
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 import { IncidentCasualty, LossReportDispatchMeta } from "@/infrastructure/database/repositories/LossIncidentReportRepository";
+import { buildKp4DocxDocument } from "@/presentation/lib/kp4-docx-export";
 
 export type LossDocumentTemplate = "KP3" | "KP4";
 
@@ -177,7 +178,11 @@ export class LossIncidentReportDocumentService {
 
     const doc =
       template === "KP4"
-        ? LossIncidentReportDocumentService.buildKP4Docx(data, casualties, meta)
+        ? buildKp4DocxDocument(
+            { ...data, casualties },
+            meta,
+            { fontSizePt: 12, pageMode: "both", useThaiNum: true }
+          )
         : LossIncidentReportDocumentService.buildKP3Docx(data, casualties, meta);
 
     return Packer.toBuffer(doc);

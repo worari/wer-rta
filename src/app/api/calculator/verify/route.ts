@@ -59,8 +59,6 @@ export async function GET(req: NextRequest) {
         reason: "verification hash ไม่ตรงกับเอกสารต้นทาง",
         data: {
           code,
-          expectedHash: details.verificationHash,
-          evidenceUrl: `${origin}/api/calculator/verify?code=${encodeURIComponent(code)}&hash=${encodeURIComponent(details.verificationHash)}`,
         },
       });
     }

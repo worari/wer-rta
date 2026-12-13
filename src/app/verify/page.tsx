@@ -8,6 +8,7 @@ import { Input } from "@/presentation/components/ui/input";
 import { Button } from "@/presentation/components/ui/button";
 import { Badge } from "@/presentation/components/ui/badge";
 import { ShieldCheck, ShieldAlert, Search, Download, Printer } from "lucide-react";
+import { withBasePath } from "@/presentation/lib/utils";
 
 type VerifyResult = {
   success: boolean;
@@ -109,7 +110,7 @@ function VerifyContent() {
       const evidenceUrl =
         result?.data?.evidenceUrl ||
         (effectiveCode
-          ? `${window.location.origin}/api/calculator/verify?code=${encodeURIComponent(effectiveCode)}${effectiveHash ? `&hash=${encodeURIComponent(effectiveHash)}` : ""}`
+          ? `${window.location.origin}${withBasePath(`/api/calculator/verify?code=${encodeURIComponent(effectiveCode)}${effectiveHash ? `&hash=${encodeURIComponent(effectiveHash)}` : ""}`)}`
           : "");
 
       if (!evidenceUrl) {
@@ -134,29 +135,32 @@ function VerifyContent() {
 
   return (
     <div className="max-w-3xl mx-auto p-4 sm:p-6 space-y-4">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Search className="h-4 w-4 text-emerald-600" />
+      <Card className="border border-slate-200 bg-white shadow-md rounded-xl overflow-hidden">
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#0f4c5c] via-[#154c79] to-[#1e3a8a] flex">
+          <div className="h-full w-24 bg-amber-400" />
+        </div>
+        <CardHeader className="border-b border-slate-100">
+          <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+            <Search className="h-4 w-4 text-[#0f4c5c]" />
             ตรวจสอบเอกสารประมาณการสิทธิ (Verification Portal)
           </CardTitle>
-          <CardDescription className="text-xs">
+          <CardDescription className="text-xs text-slate-500">
             ตรวจสอบความถูกต้องของเอกสารจาก Verification Code และ Verification Hash
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-4 pt-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-bold">Verification Code</label>
-              <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="เช่น EST-12345678" className="text-xs font-mono" />
+              <label className="text-xs font-bold text-slate-700">Verification Code</label>
+              <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="เช่น EST-12345678" className="text-xs font-mono bg-white border-slate-300" />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-bold">Verification Hash (ไม่บังคับ)</label>
-              <Input value={hash} onChange={(e) => setHash(e.target.value)} placeholder="SHA-256" className="text-xs font-mono" />
+              <label className="text-xs font-bold text-slate-700">Verification Hash (ไม่บังคับ)</label>
+              <Input value={hash} onChange={(e) => setHash(e.target.value)} placeholder="SHA-256" className="text-xs font-mono bg-white border-slate-300" />
             </div>
           </div>
 
-          <Button onClick={() => verify()} disabled={loading} className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs">
+          <Button onClick={() => verify()} disabled={loading} className="bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] hover:from-[#0c3d4a] hover:to-[#172e6e] text-white text-xs font-semibold border-0 shadow-sm">
             {loading ? "กำลังตรวจสอบ..." : "ตรวจสอบเอกสาร"}
           </Button>
 

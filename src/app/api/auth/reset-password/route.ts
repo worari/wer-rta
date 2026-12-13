@@ -20,11 +20,13 @@ export async function POST(req: NextRequest) {
       where: { email },
     });
 
+    const unifiedResetMessage = "ถ้าอีเมลนี้มีในระบบ เราจะส่งลิงค์รีเซ็ตรหัสผ่านไปยังอีเมลนั้น";
+
     if (!user) {
       // ไม่แสดงว่า user ไม่มีอยู่จริง เพื่อความปลอดภัย (กันไม่ให้คนรู้จับอีเมลผู้อื่น)
       return NextResponse.json({
         success: true,
-        message: "ถ้าอีเมลนี้มีในระบบ เราจะส่งลิงค์รีเซ็ตไปยังอีเมลนั้น",
+        message: unifiedResetMessage,
       });
     }
 
@@ -32,6 +34,9 @@ export async function POST(req: NextRequest) {
     const resetToken = crypto.randomBytes(32).toString("hex");
     const tokenHash = crypto.createHash("sha256").update(resetToken).digest("hex");
     const expiresAt = new Date(Date.now() + 3600000); // 1 ชั่วโมง
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
+    const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || "/wer-rta").replace(/\/$/, "");
+    const resetUrl = `${appUrl}${basePath}/reset-password?token=${resetToken}`;
 
     // บันทึกโทเค็นลงในฐานข้อมูล
     await prisma.passwordReset.create({
@@ -52,7 +57,7 @@ export async function POST(req: NextRequest) {
 
 คุณได้ขอลิงค์รีเซ็ตรหัสผ่าน กรุณาคลิกที่ลิงค์ด้านล่างเพื่อรีเซ็ตรหัสผ่าน:
 
-${process.env.NEXT_PUBLIC_APP_URL}/reset-password?token=${resetToken}
+${resetUrl}
 
 ลิงค์นี้มีอายุ 1 ชั่วโมง
 
@@ -70,7 +75,7 @@ ${process.env.NEXT_PUBLIC_APP_URL}/reset-password?token=${resetToken}
 
     return NextResponse.json({
       success: true,
-      message: "ส่งลิงค์รีเซ็ตรหัสผ่านเรียบร้อยแล้ว กรุณาตรวจสอบอีเมล",
+      message: unifiedResetMessage,
     });
   } catch (error: any) {
     console.error("Reset password error:", error);
@@ -111,30 +116,33 @@ export async function PUT(req: NextRequest) {
     });
 
     if (!passwordReset) {
-      return NextResponse.json({
-        success: false,
-        error: "โทเค็นไม่ถูกต้องหรือหมดอายุแล้ว",
-      });
+      return NextResponse.json(
+        {
+          success: false,
+          error: "โทเค็นไม่ถูกต้องหรือหมดอายุแล้ว",
+        },
+        { status: 400 }
+      );
     }
 
     // Hash รหัสผ่านใหม่
     const saltRounds = 10;
     const passwordHash = await bcrypt.hash(newPassword, saltRounds);
 
-    // อัปเดตรหัสผ่านผู้ใช้
-    await prisma.user.update({
-      where: { id: passwordReset.userId },
-      data: { passwordHash },
-    });
-
-    // ทำเครื่องหมายโทเค็นว่าใช้แล้ว
-    await prisma.passwordReset.update({
-      where: { id: passwordReset.id },
-      data: {
-        isUsed: true,
-        usedAt: new Date(),
-      },
-    });
+    // อัปเดตรหัสผ่านผู้ใช้และทำเครื่องหมายโทเค็นว่าใช้แล้วแบบ atomic
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: passwordReset.userId },
+        data: { passwordHash },
+      }),
+      prisma.passwordReset.update({
+        where: { id: passwordReset.id },
+        data: {
+          isUsed: true,
+          usedAt: new Date(),
+        },
+      }),
+    ]);
 
     return NextResponse.json({
       success: true,

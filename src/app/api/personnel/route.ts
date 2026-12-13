@@ -3,6 +3,8 @@ import { prisma } from "@/infrastructure/database/prisma";
 import { AuditLogger } from "@/infrastructure/logging/audit-logger";
 import { Role } from "@/core/domain/value-objects/enums";
 import { authorizeRoles } from "@/infrastructure/auth/rbac-guard";
+import { parseExtendedFamilyJson } from "@/core/domain/entities/ExtendedFamily";
+import { extractHeirIntentDocuments } from "@/core/domain/entities/HeirIntentDocument";
 
 function normalizeDate(value: Date | string | null | undefined) {
   if (!value) return null;
@@ -73,18 +75,40 @@ function normalizePersonnelRecord(record: any) {
     spouse: record.spouse
       ? {
           nationalId: record.spouse.nationalId,
+          title: record.spouse.title ?? "",
+          firstName: record.spouse.firstName ?? "",
+          lastName: record.spouse.lastName ?? "",
           fullName: `${record.spouse.title || ""} ${record.spouse.firstName} ${record.spouse.lastName}`.trim(),
+          dateOfBirth: normalizeDate(record.spouse.dateOfBirth),
+          age: Number(record.spouse.age ?? 0),
+          isAlive: record.spouse.isAlive ?? true,
           isLegallyMarried: record.spouse.isLegallyMarried,
+          marriageCertNumber: record.spouse.marriageCertNumber ?? "",
+          phone: record.spouse.phone ?? "",
+          address: record.spouse.address ?? "",
+          educationLevel: record.spouse.educationLevel ?? "",
+          bankName: record.spouse.bankName ?? "",
+          bankAccountNumber: record.spouse.bankAccountNumber ?? "",
           hasPensionRights: record.spouse.hasPensionRights,
           allocationPercentage: Number(record.spouse.allocationPercentage ?? 0),
         }
       : undefined,
     children: (record.children ?? []).map((child: any) => ({
       nationalId: child.nationalId,
+      title: child.title ?? "",
+      firstName: child.firstName ?? "",
+      lastName: child.lastName ?? "",
       fullName: `${child.title || ""} ${child.firstName} ${child.lastName}`.trim(),
+      dateOfBirth: normalizeDate(child.dateOfBirth),
       age: Number(child.age ?? 0),
+      isAlive: child.isAlive ?? true,
       isStudying: child.isStudying,
       educationLevel: child.educationLevel ?? "",
+      phone: child.phone ?? "",
+      address: child.address ?? "",
+      scholarshipEligible: child.scholarshipEligible ?? true,
+      annualScholarship: Number(child.annualScholarship ?? 0),
+      hasSuccessorRight: child.hasSuccessorRight ?? false,
       allocationPercentage: Number(child.allocationPercentage ?? 0),
     })),
     heirs: (record.heirs ?? []).map((heir: any) => ({
@@ -93,6 +117,8 @@ function normalizePersonnelRecord(record: any) {
       relationship: heir.relationship,
       allocationPercentage: Number(heir.allocationPercentage ?? 0),
     })),
+    extendedFamily: parseExtendedFamilyJson(record.familyRecordsJson),
+    intentDocuments: extractHeirIntentDocuments(record.documentAttachmentJson),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -101,6 +127,15 @@ function normalizePersonnelRecord(record: any) {
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
+    const countOnly = searchParams.get("countOnly") === "true";
+    if (countOnly) {
+      const total = await prisma.militaryPersonnel.count();
+      return NextResponse.json({
+        success: true,
+        total,
+      });
+    }
+
     const search = searchParams.get("search")?.toLowerCase();
     const branch = searchParams.get("branch");
     const lossType = searchParams.get("lossType");

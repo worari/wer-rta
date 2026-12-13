@@ -563,7 +563,8 @@ class ClaimStoreManagerClass {
   }
 
   public create(payload: Partial<BenefitClaimRecord>): BenefitClaimRecord {
-    const claimNumber = `RTA-CLAIM-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+    const yearBE = new Date().getFullYear() + 543;
+    const claimNumber = `RTA-CLAIM-${yearBE}-${Math.floor(10000 + Math.random() * 90000)}`;
     const now = new Date().toISOString();
     
     // Check 30-day delay rule
@@ -688,6 +689,8 @@ class ClaimStoreManagerClass {
     type: "WELFARE" | "INSURANCE" | "BOTH",
     payload: {
       amount: number;
+      welfareAmount?: number;
+      insuranceAmount?: number;
       refNumber: string;
       slipUrl?: string;
       insuranceCompany?: string;
@@ -698,10 +701,19 @@ class ClaimStoreManagerClass {
     if (!claim) return null;
 
     const now = new Date().toISOString();
+    const welfareAmount =
+      type === "BOTH"
+        ? payload.welfareAmount ?? Math.floor(payload.amount / 2)
+        : payload.welfareAmount ?? payload.amount;
+    const insuranceAmount =
+      type === "BOTH"
+        ? payload.insuranceAmount ?? payload.amount - welfareAmount
+        : payload.insuranceAmount ?? payload.amount;
+
     if (type === "WELFARE" || type === "BOTH") {
       claim.welfareDisbursed = true;
       claim.welfareDisbursedDate = now;
-      claim.welfareDisbursedAmount = payload.amount;
+      claim.welfareDisbursedAmount = welfareAmount;
       claim.welfareRefNo = payload.refNumber;
       claim.welfareSlipUrl = payload.slipUrl;
     }
@@ -709,7 +721,7 @@ class ClaimStoreManagerClass {
     if (type === "INSURANCE" || type === "BOTH") {
       claim.insuranceDisbursed = true;
       claim.insuranceDisbursedDate = now;
-      claim.insuranceDisbursedAmount = payload.amount;
+      claim.insuranceDisbursedAmount = insuranceAmount;
       claim.insuranceRefNo = payload.refNumber;
       claim.insuranceSlipUrl = payload.slipUrl;
       claim.insuranceCompanyName = payload.insuranceCompany || "บมจ.เมืองไทยประกันชีวิต (ประกันภัย ทบ.)";
@@ -750,4 +762,11 @@ class ClaimStoreManagerClass {
   }
 }
 
-export const claimStoreManager = new ClaimStoreManagerClass();
+const globalForClaims = globalThis as unknown as {
+  claimStoreManager?: ClaimStoreManagerClass;
+};
+
+export const claimStoreManager =
+  globalForClaims.claimStoreManager ?? new ClaimStoreManagerClass();
+
+globalForClaims.claimStoreManager = claimStoreManager;

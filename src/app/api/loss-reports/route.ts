@@ -42,6 +42,7 @@ function toResponseModel(row: any) {
     engagementBehavior: row.engagementBehavior,
     enemyAction: row.enemyAction,
     casualties: row.casualties || [],
+    dispatchMeta: row.dispatchMeta || null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -81,9 +82,16 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    if (!body.incidentDate || !body.incidentTime || !body.mgrsCoordinate || !body.eventSummary) {
+    const isDraft = body.isDraft === true;
+    if (!isDraft && (!body.incidentDate || !body.incidentTime || !body.mgrsCoordinate || !body.eventSummary)) {
       return NextResponse.json(
         { success: false, error: "กรุณากรอกข้อมูลสำคัญให้ครบ: วันเกิดเหตุ เวลา พิกัด MGRS และรายละเอียดเหตุการณ์" },
+        { status: 400 }
+      );
+    }
+    if (isDraft && !body.incidentDate) {
+      return NextResponse.json(
+        { success: false, error: "กรุณาระบุวันเกิดเหตุอย่างน้อย 1 รายการเพื่อบันทึกร่าง" },
         { status: 400 }
       );
     }
@@ -109,14 +117,19 @@ export async function POST(req: NextRequest) {
 
     const { latitude, longitude } = toLatLon(body.mgrsCoordinate);
 
+    const rawBehavior = String(body.behaviorSummary || "").replace(/^\[DRAFT\]\s*/i, "").trim();
+    const finalBehaviorSummary = isDraft
+      ? `[DRAFT]${rawBehavior ? ` ${rawBehavior}` : ""}`
+      : (rawBehavior || null);
+
     const created = await lossReportRepo.create({
       personnelId: body.personnelId || null,
       militaryId: body.militaryId || null,
       rankAbbr: body.rankAbbr || null,
       fullName: body.fullName || null,
       incidentDate: new Date(body.incidentDate),
-      incidentTime: body.incidentTime,
-      mgrsCoordinate: body.mgrsCoordinate,
+      incidentTime: body.incidentTime || "00:00",
+      mgrsCoordinate: body.mgrsCoordinate || "รอระบุพิกัด",
       latitude,
       longitude,
       village: body.village || null,
@@ -125,11 +138,12 @@ export async function POST(req: NextRequest) {
       subdistrict: body.subdistrict || null,
       district: body.district || null,
       province: body.province || null,
-      eventSummary: body.eventSummary,
-      behaviorSummary: body.behaviorSummary || null,
-      engagementBehavior: body.engagementBehavior || "ปะทะ+ยิงต่อสู้",
-      enemyAction: body.enemyAction || "ENEMY",
+      eventSummary: body.eventSummary || "[ฉบับร่าง] รอข้อมูลรายละเอียดเหตุการณ์ครบถ้วน",
+      behaviorSummary: finalBehaviorSummary,
+      engagementBehavior: body.engagementBehavior || "อื่นๆ",
+      enemyAction: body.enemyAction || "NO_ENEMY",
       casualties: Array.isArray(body.casualties) ? body.casualties : undefined,
+      dispatchMeta: body.dispatchMeta && typeof body.dispatchMeta === "object" ? body.dispatchMeta : null,
       createdByUserId: auth.user?.id || null,
       createdByUserName: auth.user?.name || null,
       updatedByUserId: null,
@@ -149,62 +163,65 @@ export async function POST(req: NextRequest) {
       req,
     });
 
-    // 1. Create In-System Notification
-    try {
-      const casualtiesCount = created.casualties?.length || 1;
-      const deceasedCount = created.casualties?.filter((c) => c.lossType === "DECEASED").length || 0;
-      const injuredCount = created.casualties?.filter((c) => c.lossType === "INJURED").length || 0;
-      const disabledCount = created.casualties?.filter((c) => c.lossType === "DISABLED").length || 0;
+    // Only send urgent alerts (In-System / Telegram / LINE) when officially submitted (skip for DRAFT)
+    if (!isDraft) {
+      // 1. Create In-System Notification
+      try {
+        const casualtiesCount = created.casualties?.length || 1;
+        const deceasedCount = created.casualties?.filter((c) => c.lossType === "DECEASED").length || 0;
+        const injuredCount = created.casualties?.filter((c) => c.lossType === "INJURED").length || 0;
+        const disabledCount = created.casualties?.filter((c) => c.lossType === "DISABLED").length || 0;
 
-      const stats = [
-        deceasedCount > 0 ? `เสียชีวิต ${deceasedCount} นาย` : null,
-        injuredCount > 0 ? `บาดเจ็บ ${injuredCount} นาย` : null,
-        disabledCount > 0 ? `ทุพพลภาพ ${disabledCount} นาย` : null,
-      ]
-        .filter(Boolean)
-        .join(", ");
+        const stats = [
+          deceasedCount > 0 ? `เสียชีวิต ${deceasedCount} นาย` : null,
+          injuredCount > 0 ? `บาดเจ็บ ${injuredCount} นาย` : null,
+          disabledCount > 0 ? `ทุพพลภาพ ${disabledCount} นาย` : null,
+        ]
+          .filter(Boolean)
+          .join(", ");
 
-      const locationSummary = [created.subdistrict, created.district, created.province]
-        .filter(Boolean)
-        .join(" ");
+        const locationSummary = [created.subdistrict, created.district, created.province]
+          .filter(Boolean)
+          .join(" ");
 
-      const notifMessage = `เหตุการณ์เมื่อ ${normalizeDate(created.incidentDate)} ${created.incidentTime} น. พิกัด ${created.mgrsCoordinate}${locationSummary ? ` (${locationSummary})` : ""} - กำลังพลประสบเหตุ ${casualtiesCount} นาย${stats ? ` (${stats})` : ""}: ${created.eventSummary}`;
+        const notifMessage = `เหตุการณ์เมื่อ ${normalizeDate(created.incidentDate)} ${created.incidentTime} น. พิกัด ${created.mgrsCoordinate}${locationSummary ? ` (${locationSummary})` : ""} - กำลังพลประสบเหตุ ${casualtiesCount} นาย${stats ? ` (${stats})` : ""}: ${created.eventSummary}`;
 
-      await notificationRepo.create({
-        title: `🚨 รายงานสูญเสียกำลังพลใหม่ (${casualtiesCount} นาย)`,
-        message: notifMessage,
-        type: "LOSS_INCIDENT",
-        link: `/loss-reports?id=${created.id}`,
-        metadata: {
-          reportId: created.id,
-          incidentDate: created.incidentDate,
-          incidentTime: created.incidentTime,
-          mgrsCoordinate: created.mgrsCoordinate,
-          casualtiesCount,
-          deceasedCount,
-          injuredCount,
-        },
-      });
-    } catch (notifErr) {
-      console.error("Failed to create in-system notification:", notifErr);
-    }
+        await notificationRepo.create({
+          title: `🚨 รายงานสูญเสียกำลังพลใหม่ (${casualtiesCount} นาย)`,
+          message: notifMessage,
+          type: "LOSS_INCIDENT",
+          link: `/loss-reports?id=${created.id}`,
+          metadata: {
+            reportId: created.id,
+            incidentDate: created.incidentDate,
+            incidentTime: created.incidentTime,
+            mgrsCoordinate: created.mgrsCoordinate,
+            casualtiesCount,
+            deceasedCount,
+            injuredCount,
+          },
+        });
+      } catch (notifErr) {
+        console.error("Failed to create in-system notification:", notifErr);
+      }
 
-    // 2. Dispatch Telegram Alert Asynchronously
-    try {
-      TelegramNotificationService.sendLossIncidentAlert(created).catch((telegramErr) => {
-        console.error("Failed to send Telegram alert:", telegramErr);
-      });
-    } catch (telegramErr) {
-      console.error("Telegram alert dispatch error:", telegramErr);
-    }
+      // 2. Dispatch Telegram Alert Asynchronously
+      try {
+        TelegramNotificationService.sendLossIncidentAlert(created).catch((telegramErr) => {
+          console.error("Failed to send Telegram alert:", telegramErr);
+        });
+      } catch (telegramErr) {
+        console.error("Telegram alert dispatch error:", telegramErr);
+      }
 
-    // 3. Dispatch LINE Messaging API Alert Asynchronously
-    try {
-      LineNotificationService.sendLossIncidentAlert(created).catch((lineErr) => {
-        console.error("Failed to send LINE alert:", lineErr);
-      });
-    } catch (lineErr) {
-      console.error("LINE alert dispatch error:", lineErr);
+      // 3. Dispatch LINE Messaging API Alert Asynchronously
+      try {
+        LineNotificationService.sendLossIncidentAlert(created).catch((lineErr) => {
+          console.error("Failed to send LINE alert:", lineErr);
+        });
+      } catch (lineErr) {
+        console.error("LINE alert dispatch error:", lineErr);
+      }
     }
 
     return NextResponse.json({ success: true, data: toResponseModel(created) }, { status: 201 });

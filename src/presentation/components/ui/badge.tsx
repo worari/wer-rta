@@ -8,24 +8,24 @@ const badgeVariants = cva(
     variants: {
       variant: {
         default:
-          "border-transparent bg-[#1877F2] text-white hover:bg-[#166fe5]",
+          "border-transparent bg-[#0f4c5c] text-white hover:bg-[#0c3d4a]",
         secondary:
-          "border-[#283b5c] bg-[#1f2e4a] text-slate-200",
+          "border-slate-200 bg-slate-100 text-slate-700",
         destructive:
-          "border-red-900/60 bg-red-950/50 text-red-300",
-        outline: "text-slate-200 border-[#283b5c] bg-[#162136]",
+          "border-rose-200 bg-rose-50 text-rose-700",
+        outline: "text-slate-700 border-slate-300 bg-white",
         success:
-          "border-emerald-800/60 bg-emerald-950/50 text-emerald-300",
+          "border-emerald-200 bg-emerald-50 text-emerald-800",
         warning:
-          "border-amber-800/60 bg-amber-950/50 text-amber-300",
+          "border-amber-200 bg-amber-50 text-amber-800",
         info:
-          "border-blue-700/60 bg-blue-950/60 text-blue-300",
+          "border-blue-200 bg-blue-50 text-blue-800",
         purple:
-          "border-purple-800/60 bg-purple-950/50 text-purple-300",
+          "border-purple-200 bg-purple-50 text-purple-800",
         gold:
-          "border-amber-600/50 bg-amber-950/50 text-amber-300",
+          "border-amber-300 bg-amber-50 text-amber-900",
         army:
-          "border-[#1877F2]/50 bg-[#1877F2]/20 text-blue-200",
+          "border-teal-200 bg-teal-50 text-[#0f4c5c]",
       },
     },
     defaultVariants: {

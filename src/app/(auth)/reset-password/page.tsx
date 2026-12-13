@@ -24,8 +24,8 @@ import {
 export default function ResetPasswordPage() {
     return (
         <Suspense fallback={
-            <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-950/20 via-slate-900 to-slate-950">
-                <div className="text-white text-sm">กำลังโหลด...</div>
+            <div className="min-h-screen flex items-center justify-center">
+                <div className="text-slate-600 text-sm font-medium">กำลังโหลด...</div>
             </div>
         }>
             <ResetPasswordContent />
@@ -190,14 +190,14 @@ function ResetPasswordContent() {
     };
 
     return (
-        <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-[#0d1526]">
-            <div className="w-full max-w-md space-y-6">
+        <div className="min-h-screen flex flex-col items-center justify-center p-4 text-slate-900">
+            <div className="w-full max-w-md space-y-5">
                 {/* Branding Logo */}
                 <div className="text-center space-y-2">
                     <Link href="/" className="inline-flex items-center gap-3">
-                        <div className="relative h-20 w-20 rounded-full overflow-hidden shadow-lg shadow-blue-900/40 border-2 border-[#1877F2]/60 bg-[#162136] mx-auto">
+                        <div className="relative h-20 w-20 rounded-full overflow-hidden shadow-md border-2 border-[#0f4c5c]/25 bg-white mx-auto">
                             <Image
-                                src="/images/logo.png"
+                                src={`${process.env.NEXT_PUBLIC_BASE_PATH || "/wer-rta"}/images/logo.png`}
                                 alt="ตรากรมกำลังพลทหารบก"
                                 fill
                                 sizes="80px"
@@ -206,26 +206,29 @@ function ResetPasswordContent() {
                             />
                         </div>
                     </Link>
-                    <h1 className="text-2xl font-black tracking-tight text-slate-100">
+                    <h1 className="text-xl font-bold tracking-tight text-slate-900">
                         ระบบสิทธิประโยชน์กำลังพล ทบ.
                     </h1>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs font-medium text-slate-600">
                         กรมกำลังพลทหารบก (กพ.ทบ.) • กองสิทธิกำลังพล สำนักปกครองและบริการกำลังพล กองทัพบก
                     </p>
                 </div>
 
                 {/* Reset Password Form Card */}
-                <Card className="border-emerald-800/30 dark:border-slate-800 bg-card/95 backdrop-blur-md shadow-2xl">
-                    <CardHeader className="pb-3">
-                        <CardTitle className="text-lg font-bold">รีเซ็ตรหัสผ่าน (Reset Password)</CardTitle>
-                        <CardDescription className="text-xs">
+                <Card className="border border-slate-200 bg-white shadow-lg rounded-xl overflow-hidden">
+                    <div className="h-1.5 w-full bg-gradient-to-r from-[#0f4c5c] via-[#154c79] to-[#1e3a8a] flex">
+                        <div className="h-full w-24 bg-amber-400" />
+                    </div>
+                    <CardHeader className="pb-3 border-b border-slate-100">
+                        <CardTitle className="text-base font-bold text-slate-900">รีเซ็ตรหัสผ่าน (Reset Password)</CardTitle>
+                        <CardDescription className="text-xs text-slate-500">
                             {token && isTokenValid === true
                                 ? "กรุณาตั้งรหัสผ่านใหม่"
                                 : "กรุณากรอกอีเมลเพื่อรับลิงค์รีเซ็ตรหัสผ่าน"
                             }
                         </CardDescription>
                     </CardHeader>
-                    <CardContent className="space-y-4">
+                    <CardContent className="space-y-4 pt-4">
                         {error && (
                             <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs font-semibold text-rose-700 dark:text-rose-400 flex items-center gap-2">
                                 <AlertCircle className="h-4 w-4 shrink-0" />
@@ -264,9 +267,9 @@ function ResetPasswordContent() {
                                 <Button
                                     type="submit"
                                     disabled={isLoading}
-                                    className="w-full bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs sm:text-sm py-2.5 shadow-md shadow-emerald-900/30 gap-1.5"
+                                    className="w-full bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] hover:from-[#0c3d4a] hover:to-[#172e6e] text-white font-semibold text-xs sm:text-sm py-2.5 shadow-sm gap-1.5 border-0"
                                 >
-                                    <Mail className="h-4 w-4 text-amber-400" />
+                                    <Mail className="h-4 w-4 text-amber-300" />
                                     {isLoading ? "กำลังส่งลิงค์..." : "ส่งลิงค์รีเซ็ต"}
                                 </Button>
                             </form>
@@ -367,20 +370,20 @@ function ResetPasswordContent() {
                                 <Button
                                     type="submit"
                                     disabled={isLoading}
-                                    className="w-full bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs sm:text-sm py-2.5 shadow-md shadow-emerald-900/30 gap-1.5"
+                                    className="w-full bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] hover:from-[#0c3d4a] hover:to-[#172e6e] text-white font-semibold text-xs sm:text-sm py-2.5 shadow-sm gap-1.5 border-0"
                                 >
-                                    <RotateCcw className="h-4 w-4 text-amber-400" />
+                                    <RotateCcw className="h-4 w-4 text-amber-300" />
                                     {isLoading ? "กำลังรีเซ็ต..." : "รีเซ็ตรหัสผ่าน"}
                                 </Button>
                             </form>
                         )}
 
                         {/* Back Links */}
-                        <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-xs pt-2 border-t border-slate-100">
                             <div className="flex items-center gap-2">
                                 <Link
                                     href="/login"
-                                    className="text-slate-500 hover:text-emerald-600 font-medium inline-flex items-center gap-1"
+                                    className="text-slate-600 hover:text-[#0f4c5c] font-medium inline-flex items-center gap-1 transition-colors"
                                 >
                                     <ArrowLeft className="h-3.5 w-3.5" />
                                     กลับสู่หน้าเข้าสู่ระบบ
@@ -389,7 +392,7 @@ function ResetPasswordContent() {
                             <div className="flex items-center justify-end gap-2">
                                 <Link
                                     href="/"
-                                    className="text-slate-400 hover:text-slate-100 font-medium inline-flex items-center gap-1"
+                                    className="text-slate-600 hover:text-[#0f4c5c] font-medium inline-flex items-center gap-1 transition-colors"
                                 >
                                     ← กลับสู่หน้าหลักพอร์ทัลกำลังพล กองทัพบก
                                 </Link>

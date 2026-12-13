@@ -1,10 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { NotificationRepository } from "@/infrastructure/database/repositories/NotificationRepository";
+import { authorizeRoles } from "@/infrastructure/auth/rbac-guard";
+import { Role } from "@/core/domain/value-objects/enums";
 
 const notificationRepo = new NotificationRepository();
 
 export async function GET(req: NextRequest) {
   try {
+    const auth = await authorizeRoles(
+      [Role.SUPERADMIN, Role.ADMIN, Role.COMMANDER, Role.STAFF, Role.AUDITOR, Role.READONLY],
+      req
+    );
+    if (!auth.authorized) return auth.response!;
+
     const { searchParams } = new URL(req.url);
     const unreadOnly = searchParams.get("unreadOnly") === "true";
     const limit = searchParams.get("limit") ? parseInt(searchParams.get("limit")!, 10) : 50;
@@ -29,6 +37,12 @@ export async function GET(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
+    const auth = await authorizeRoles(
+      [Role.SUPERADMIN, Role.ADMIN, Role.COMMANDER, Role.STAFF, Role.AUDITOR, Role.READONLY],
+      req
+    );
+    if (!auth.authorized) return auth.response!;
+
     const body = await req.json();
 
     if (body.all) {
@@ -57,6 +71,12 @@ export async function PATCH(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await authorizeRoles(
+      [Role.SUPERADMIN, Role.ADMIN, Role.COMMANDER, Role.STAFF],
+      req
+    );
+    if (!auth.authorized) return auth.response!;
+
     const body = await req.json();
     if (!body.title || !body.message) {
       return NextResponse.json(

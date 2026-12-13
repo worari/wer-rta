@@ -10,6 +10,12 @@ function maskToken(token: string): string {
 }
 
 export async function GET(req: NextRequest) {
+  const auth = await authorizeRoles(
+    [Role.SUPERADMIN, Role.ADMIN, Role.COMMANDER, Role.STAFF, Role.AUDITOR],
+    req
+  );
+  if (!auth.authorized) return auth.response!;
+
   try {
     const config = await LineNotificationService.getConfig();
     return NextResponse.json({
@@ -30,7 +36,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await authorizeRoles([Role.SUPERADMIN, Role.ADMIN, Role.STAFF, Role.COMMANDER], req);
+  const auth = await authorizeRoles([Role.SUPERADMIN, Role.ADMIN], req);
   if (!auth.authorized) return auth.response!;
 
   try {

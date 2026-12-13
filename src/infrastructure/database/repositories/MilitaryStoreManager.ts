@@ -1,9 +1,13 @@
 import { MilitaryPersonnelInput, BenefitCategoryCode } from "@/core/domain/value-objects/military-types";
+import { ExtendedFamilyProfile } from "@/core/domain/entities/ExtendedFamily";
+import { HeirIntentAttachment } from "@/core/domain/entities/HeirIntentDocument";
 import { MilitaryRuleEngine } from "@/core/use-cases/estimation/MilitaryRuleEngine";
 import { militaryRuleRepository } from "./PrismaMilitaryRuleRepository";
 
 export interface MilitaryPersonnelRecord extends MilitaryPersonnelInput {
   id: string;
+  extendedFamily?: ExtendedFamilyProfile;
+  intentDocuments?: HeirIntentAttachment[];
   createdAt: Date;
   updatedAt: Date;
 }

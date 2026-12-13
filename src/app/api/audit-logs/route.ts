@@ -37,6 +37,12 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await authorizeRoles(
+      [Role.SUPERADMIN, Role.ADMIN, Role.COMMANDER, Role.STAFF, Role.AUDITOR],
+      req
+    );
+    if (!auth.authorized) return auth.response!;
+
     const body = await req.json();
     const { action, resource, resourceId, details } = body;
 
@@ -45,6 +51,7 @@ export async function POST(req: NextRequest) {
       resource: resource || "System",
       resourceId: resourceId || null,
       details: details || null,
+      user: auth.user,
       req,
     });
 

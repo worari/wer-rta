@@ -87,7 +87,7 @@ export class ApplicationService {
     }
 
     if (!citizenId) {
-      citizenId = "cit-001";
+      throw new Error("ไม่สามารถระบุข้อมูลผู้ยื่นคำขอได้ กรุณาระบุ citizenId หรือข้อมูลประชาชนให้ครบถ้วน");
     }
 
     const newApp = await this.appRepo.create({
@@ -142,7 +142,7 @@ export class ApplicationService {
         nextStatus = ApplicationStatus.REJECTED;
         break;
       case ApprovalDecision.REQUEST_DOCUMENTS:
-        nextStatus = ApplicationStatus.DOCUMENT_VERIFIED;
+        nextStatus = ApplicationStatus.UNDER_REVIEW;
         break;
       case ApprovalDecision.FORWARD:
         nextStatus = ApplicationStatus.UNDER_REVIEW;

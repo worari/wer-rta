@@ -44,16 +44,16 @@ export function UserNav() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="relative h-9 w-9 rounded-md p-0 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">
+        <Button variant="ghost" className="relative h-9 w-9 rounded-lg p-0 border border-white/35 bg-white/10 hover:bg-white/20 text-white">
           <Avatar className="h-8 w-8 rounded-md">
             <AvatarImage src={user?.image || ""} alt={user?.name || "User"} />
-            <AvatarFallback className="bg-[#1b4332] text-white font-semibold text-xs rounded-md">
+            <AvatarFallback className="bg-white text-[#0f4c5c] font-bold text-xs rounded-md">
               {initials}
             </AvatarFallback>
           </Avatar>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-72 rounded-md border-slate-200 dark:border-slate-800" align="end" forceMount>
+      <DropdownMenuContent className="w-72 rounded-xl bg-white border-slate-200 text-slate-900 shadow-xl" align="end" forceMount>
         <DropdownMenuLabel className="font-normal p-3">
           <div className="flex flex-col space-y-1">
             <p className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-tight">

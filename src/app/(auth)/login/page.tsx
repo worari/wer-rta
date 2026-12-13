@@ -30,8 +30,8 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#0d1526] flex items-center justify-center">
-          <div className="w-8 h-8 border-3 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <div className="min-h-screen flex items-center justify-center">
+          <div className="w-8 h-8 border-3 border-[#0f4c5c] border-t-transparent rounded-full animate-spin" />
         </div>
       }
     >
@@ -45,7 +45,11 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const urlError = searchParams.get("error");
   const isRegisteredPending = searchParams.get("registered") === "pending" || searchParams.get("registered") === "true";
-  const callbackUrl = searchParams.get("callbackUrl") || "/dashboard";
+  const rawCallbackUrl = searchParams.get("callbackUrl") || "/dashboard";
+  const callbackUrl =
+    rawCallbackUrl.startsWith("/") && !rawCallbackUrl.startsWith("//")
+      ? rawCallbackUrl
+      : "/dashboard";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -123,66 +127,68 @@ function LoginForm() {
 
   // Forgot Password Modal
   const forgotPasswordModal = showForgotPassword ? (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-2xl p-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 text-slate-900">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold">รีเซ็ตรหัสผ่าน</h2>
+          <h2 className="text-lg font-bold text-slate-900">รีเซ็ตรหัสผ่าน</h2>
           <button
+            type="button"
             onClick={resetForgotForm}
-            className="p-1 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1.5 rounded-full text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
+            aria-label="ปิดหน้าต่าง"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
-        <p className="text-sm text-muted-foreground mb-4">
+        <p className="text-sm text-slate-600 mb-4">
           กรอกอีเมลที่ลงทะเบียนไว้ เราจะส่งลิงค์รีเซ็ตรหัสผ่านไปยังอีเมลนั้น
         </p>
         <div className="space-y-4">
           {!forgotSuccess ? (
             <div className="space-y-3">
-              <Label htmlFor="forgot-email" className="block text-sm font-medium">
+              <Label htmlFor="forgot-email" className="block text-sm font-semibold text-slate-700">
                 อีเมลที่ลงทะเบียน
               </Label>
               <div className="relative">
-                <Mail className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Mail className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <Input
                   id="forgot-email"
                   type="email"
                   required
                   value={forgotEmail}
                   onChange={(e) => setForgotEmail(e.target.value)}
-                  className="pl-9 text-sm"
+                  className="pl-9 text-sm bg-white border-slate-300 text-slate-900"
                   placeholder="name@army.mod.go.th"
                 />
               </div>
               {error && (
-                <p className="text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                <p className="text-xs text-rose-600 flex items-center gap-1">
                   <AlertCircle className="h-3.5 w-3.5" />
                   {error}
                 </p>
               )}
             </div>
           ) : (
-            <div className="p-4 rounded-xl bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-900 space-y-3">
-              <div className="flex items-center gap-2 text-green-700 dark:text-green-400">
-                <ShieldCheck className="h-5 w-5" />
-                <p className="font-medium">ส่งลิงค์รีเซ็ตรหัสผ่านเรียบร้อยแล้ว</p>
+            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
+              <div className="flex items-center gap-2 text-emerald-800">
+                <ShieldCheck className="h-5 w-5 text-emerald-600" />
+                <p className="font-semibold">ส่งลิงค์รีเซ็ตรหัสผ่านเรียบร้อยแล้ว</p>
               </div>
-              <p className="text-sm text-muted-foreground">
-                กรุณาตรวจสอบอีเมล <strong className="font-mono">{forgotEmail}</strong> เพื่อดำเนินการต่อ
+              <p className="text-sm text-slate-600">
+                กรุณาตรวจสอบอีเมล <strong className="font-mono text-slate-900">{forgotEmail}</strong> เพื่อดำเนินการต่อ
               </p>
             </div>
           )}
         </div>
         <div className="flex gap-2 mt-6">
-          <Button variant="outline" onClick={resetForgotForm} className="flex-1">
+          <Button variant="outline" onClick={resetForgotForm} className="flex-1 border-slate-300 text-slate-700 hover:bg-slate-50">
             {forgotSuccess ? "กลับสู่หน้าเข้าสู่ระบบ" : "ยกเลิก"}
           </Button>
           {!forgotSuccess && (
             <Button
               onClick={handleForgotPassword}
               disabled={forgotLoading}
-              className="flex-1 bg-emerald-800 hover:bg-emerald-900"
+              className="flex-1 bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] hover:from-[#0c3d4a] hover:to-[#172e6e] text-white border-0"
             >
               {forgotLoading ? (
                 <>
@@ -200,14 +206,14 @@ function LoginForm() {
   ) : null;
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-[#0d1526] text-slate-100">
+    <div className="min-h-screen flex flex-col items-center justify-center p-4 text-slate-900">
       <div className="w-full max-w-md space-y-5">
         {/* Branding Logo */}
         <div className="text-center space-y-2">
           <Link href="/" className="inline-flex items-center gap-3">
-            <div className="relative h-20 w-20 rounded-full overflow-hidden border-2 border-[#1877F2]/60 bg-[#162136] mx-auto p-1 shadow-md">
+            <div className="relative h-20 w-20 rounded-full overflow-hidden border-2 border-[#0f4c5c]/25 bg-white mx-auto p-1 shadow-md">
               <Image
-                src="/images/logo.png"
+                src={`${process.env.NEXT_PUBLIC_BASE_PATH || "/wer-rta"}/images/logo.png`}
                 alt="ตรากรมกำลังพลทหารบก"
                 fill
                 sizes="80px"
@@ -216,48 +222,48 @@ function LoginForm() {
               />
             </div>
           </Link>
-          <h1 className="text-xl font-bold tracking-tight text-white">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">
             ระบบ WeR-RTA : บริหารจัดการสิทธิและสวัสดิการกำลังพล
           </h1>
-          <p className="text-xs text-blue-200/80">
+          <p className="text-xs font-medium text-slate-600">
             ศูนย์ปฏิบัติการกองทัพบก (ศปก.ทบ.) • กรมกำลังพลทหารบก (กพ.ทบ.)
           </p>
         </div>
 
         {/* Login Form Card */}
-        <Card className="border border-[#283b5c] bg-[#162136] shadow-md rounded-lg overflow-hidden">
-          <div className="h-1 w-full bg-[#1877F2] flex">
+        <Card className="border border-slate-200 bg-white shadow-lg rounded-xl overflow-hidden">
+          <div className="h-1.5 w-full bg-gradient-to-r from-[#0f4c5c] via-[#154c79] to-[#1e3a8a] flex">
             <div className="h-full w-24 bg-amber-400" />
           </div>
-          <CardHeader className="pb-3 border-b border-[#243656]">
-            <CardTitle className="text-base font-bold text-white">เข้าสู่ระบบงานราชการ WeR-RTA</CardTitle>
-            <CardDescription className="text-xs text-slate-300">
+          <CardHeader className="pb-3 border-b border-slate-100">
+            <CardTitle className="text-base font-bold text-slate-900">เข้าสู่ระบบงานราชการ WeR-RTA</CardTitle>
+            <CardDescription className="text-xs text-slate-500">
               กรอกบัญชีผู้ใช้งานทางราชการเพื่อเข้าสู่ระบบบริหารจัดการสิทธิและสวัสดิการกำลังพล
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 pt-4">
             {isRegisteredPending && (
-              <div className="p-3.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300 space-y-1">
-                <p className="font-semibold flex items-center gap-1.5 text-amber-200">
-                  <Clock className="h-4 w-4 text-amber-400" />
+              <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+                <p className="font-semibold flex items-center gap-1.5 text-amber-800">
+                  <Clock className="h-4 w-4 text-amber-600" />
                   บันทึกการลงทะเบียนสำเร็จ (รอการอนุมัติ)
                 </p>
-                <p className="text-[11px] text-slate-300">
+                <p className="text-[11px] text-amber-800/90">
                   บัญชีของท่านอยู่ระหว่างรอผู้ดูแลระบบ (Admin) ตรวจสอบและอนุมัติสิทธิ์เข้าใช้งาน เมื่อได้รับการอนุมัติแล้ว ท่านจึงจะสามารถเข้าสู่ระบบได้
                 </p>
               </div>
             )}
 
             {error && (
-              <div className="p-3 rounded-md bg-red-500/10 border border-red-500/30 text-xs font-medium text-red-300 flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
                 <span>{error}</span>
               </div>
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <Label htmlFor="email" className="text-xs font-semibold">อีเมลผู้ใช้งาน (Email)</Label>
+                <Label htmlFor="email" className="text-xs font-semibold text-slate-700">อีเมลผู้ใช้งาน (Email)</Label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                   <Input
@@ -266,14 +272,14 @@ function LoginForm() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="pl-9 text-xs font-mono h-9 rounded-md"
+                    className="pl-9 text-xs font-mono h-9 rounded-md bg-white border-slate-300 text-slate-900"
                     placeholder="name@army.mod.go.th"
                   />
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="password" className="text-xs font-semibold">รหัสผ่าน (Password)</Label>
+                <Label htmlFor="password" className="text-xs font-semibold text-slate-700">รหัสผ่าน (Password)</Label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                   <Input
@@ -282,13 +288,14 @@ function LoginForm() {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="pl-9 text-xs h-9 rounded-md"
+                    className="pl-9 pr-9 text-xs h-9 rounded-md bg-white border-slate-300 text-slate-900"
                     placeholder="••••••••"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700 transition-colors"
+                    aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -298,7 +305,7 @@ function LoginForm() {
               <Button
                 type="submit"
                 disabled={isLoading}
-                className="w-full bg-[#1877F2] hover:bg-[#166fe5] text-white font-semibold text-xs sm:text-sm py-2 shadow-sm rounded-md gap-1.5 border-0"
+                className="w-full bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] hover:from-[#0c3d4a] hover:to-[#172e6e] text-white font-semibold text-xs sm:text-sm py-2.5 shadow-sm rounded-md gap-1.5 border-0"
               >
                 <KeyRound className="h-4 w-4 text-amber-300" />
                 {isLoading ? "กำลังตรวจสอบความปลอดภัย..." : "เข้าสู่ระบบงาน กองทัพบก"}
@@ -306,25 +313,25 @@ function LoginForm() {
             </form>
 
             {/* Forgot Password & Register Links */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-xs pt-1">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-xs pt-1 border-t border-slate-100">
+              <div className="flex items-center gap-2 pt-2">
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-auto p-0 text-slate-500 hover:text-slate-800"
+                  className="h-auto p-0 text-slate-600 hover:text-[#0f4c5c] hover:bg-transparent"
                   onClick={() => setShowForgotPassword(true)}
                 >
                   ลืมรหัสผ่าน?
                 </Button>
               </div>
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex items-center justify-end gap-2 pt-2">
                 <Button
                   variant="outline"
                   size="sm"
-                  className="rounded-md text-xs border-slate-300"
+                  className="rounded-md text-xs border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-[#0f4c5c] gap-1.5"
                   onClick={() => router.push("/register")}
                 >
-                  <UserPlus className="h-3.5 w-3.5" />
+                  <UserPlus className="h-3.5 w-3.5 text-[#0f4c5c]" />
                   ลงทะเบียนผู้ใช้
                 </Button>
               </div>
@@ -336,7 +343,7 @@ function LoginForm() {
         <div className="text-center">
           <Link
             href="/"
-            className="text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 font-medium inline-flex items-center gap-1"
+            className="text-xs text-slate-600 hover:text-[#0f4c5c] font-medium inline-flex items-center gap-1 transition-colors"
           >
             ← กลับสู่หน้าหลักพอร์ทัลกำลังพล กองทัพบก
           </Link>

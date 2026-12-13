@@ -24,7 +24,7 @@ import {
   Printer,
   X,
 } from "lucide-react";
-import { cn } from "@/presentation/lib/utils";
+import { cn, withBasePath } from "@/presentation/lib/utils";
 import type { IncidentCasualty, LossType, LossReportDispatchMeta } from "@/infrastructure/database/repositories/LossIncidentReportRepository";
 
 interface LossIncidentReport {
@@ -316,7 +316,7 @@ export function LossIncidentReportManager({ personnelId, militaryId, rankAbbr, f
   };
 
   const downloadReport = (id: string, template: "KP3" | "KP4", format: "docx" | "pdf") => {
-    window.open(`/api/loss-reports/${id}/export?template=${template}&format=${format}`, "_blank");
+    window.open(withBasePath(`/api/loss-reports/${id}/export?template=${template}&format=${format}`), "_blank");
   };
 
   const locationLine = [form.village && `หมู่บ้าน ${form.village}`, form.houseNo && `เลขที่ ${form.houseNo}`, form.road && `ถนน${form.road}`]

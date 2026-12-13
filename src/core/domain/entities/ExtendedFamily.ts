@@ -1,0 +1,115 @@
+export type FamilyMemberRelation =
+  | "FATHER"
+  | "MOTHER"
+  | "OLDER_BROTHER"
+  | "OLDER_SISTER"
+  | "YOUNGER_BROTHER"
+  | "YOUNGER_SISTER";
+
+export interface ExtendedFamilyMember {
+  id: string;
+  relation: FamilyMemberRelation;
+  /** ลำดับทายาทโดยธรรมตาม ป.พ.พ. มาตรา 1629: 2 = บิดา-มารดา, 3 = พี่น้องร่วมบิดามารดา, 4 = พี่น้องร่วมบิดาหรือมารดา */
+  heirOrder: number;
+  title: string;
+  firstName: string;
+  lastName: string;
+  nationalId?: string;
+  age?: number;
+  isAlive: boolean;
+  educationLevel: string;
+  occupation: string;
+  monthlyIncome: number;
+  phone: string;
+  address: string;
+  notes?: string;
+}
+
+export interface HousePhotoItem {
+  id: string;
+  url: string;
+  caption: string;
+  uploadedAt: string;
+}
+
+export interface SpouseExtraInfo {
+  educationLevel?: string;
+  occupation?: string;
+  monthlyIncome?: number;
+}
+
+export interface ChildExtraInfo {
+  occupation?: string;
+  monthlyIncome?: number;
+  address?: string;
+}
+
+export interface ExtendedFamilyProfile {
+  father?: ExtendedFamilyMember | null;
+  mother?: ExtendedFamilyMember | null;
+  siblings: ExtendedFamilyMember[];
+  spouseExtra?: SpouseExtraInfo;
+  childrenExtra?: ChildExtraInfo[];
+  housingStatus?: "OWNED" | "RENTED" | "OFFICIAL_QUARTERS" | "WITH_RELATIVES" | "OTHER";
+  housingConditionNote?: string;
+  housePhotos: HousePhotoItem[];
+}
+
+export const RELATION_LABELS: Record<FamilyMemberRelation, { label: string; heirOrder: number; heirOrderLabel: string }> = {
+  FATHER: { label: "บิดา", heirOrder: 2, heirOrderLabel: "ทายาทลำดับที่ 2 (บิดามารดา)" },
+  MOTHER: { label: "มารดา", heirOrder: 2, heirOrderLabel: "ทายาทลำดับที่ 2 (บิดามารดา)" },
+  OLDER_BROTHER: { label: "พี่ชาย", heirOrder: 3, heirOrderLabel: "ทายาทลำดับที่ 3 (พี่น้อง)" },
+  OLDER_SISTER: { label: "พี่สาว", heirOrder: 3, heirOrderLabel: "ทายาทลำดับที่ 3 (พี่น้อง)" },
+  YOUNGER_BROTHER: { label: "น้องชาย", heirOrder: 3, heirOrderLabel: "ทายาทลำดับที่ 3 (พี่น้อง)" },
+  YOUNGER_SISTER: { label: "น้องสาว", heirOrder: 3, heirOrderLabel: "ทายาทลำดับที่ 3 (พี่น้อง)" },
+};
+
+export const HOUSING_STATUS_LABELS: Record<NonNullable<ExtendedFamilyProfile["housingStatus"]>, string> = {
+  OWNED: "บ้านพักของตนเอง / ครอบครัว",
+  RENTED: "บ้านเช่า / ห้องเช่า",
+  OFFICIAL_QUARTERS: "บ้านพักข้าราชการ / บ้านพักทหาร",
+  WITH_RELATIVES: "อาศัยอยู่กับญาติ",
+  OTHER: "อื่นๆ",
+};
+
+export const EDUCATION_OPTIONS = [
+  "ไม่ได้ศึกษา",
+  "ประถมศึกษา",
+  "มัธยมศึกษาตอนต้น",
+  "มัธยมศึกษาตอนปลาย / ปวช.",
+  "อนุปริญญา / ปวส.",
+  "ปริญญาตรี",
+  "ปริญญาโท",
+  "ปริญญาเอก",
+  "กำลังศึกษา",
+];
+
+export function parseExtendedFamilyJson(raw: string | null | undefined): ExtendedFamilyProfile {
+  const empty: ExtendedFamilyProfile = {
+    father: null,
+    mother: null,
+    siblings: [],
+    spouseExtra: {},
+    childrenExtra: [],
+    housingStatus: "OWNED",
+    housingConditionNote: "",
+    housePhotos: [],
+  };
+  if (!raw) return empty;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return empty;
+    return {
+      father: parsed.father ?? null,
+      mother: parsed.mother ?? null,
+      siblings: Array.isArray(parsed.siblings) ? parsed.siblings : [],
+      spouseExtra: parsed.spouseExtra && typeof parsed.spouseExtra === "object" ? parsed.spouseExtra : {},
+      childrenExtra: Array.isArray(parsed.childrenExtra) ? parsed.childrenExtra : [],
+      housingStatus: parsed.housingStatus || "OWNED",
+      housingConditionNote: parsed.housingConditionNote || "",
+      housePhotos: Array.isArray(parsed.housePhotos) ? parsed.housePhotos.slice(0, 3) : [],
+    };
+  } catch {
+    return empty;
+  }
+}
