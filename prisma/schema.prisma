@@ -207,8 +207,10 @@ model User {
   auditLogs            AuditLog[]
   passwordResets       PasswordReset[]
   emailLogs            EmailLog[]
-  createdLossReports   LossIncidentReport[]      @relation("LossReportCreatedBy")
-  updatedLossReports   LossIncidentReport[]      @relation("LossReportUpdatedBy")
+  createdLossReports         LossIncidentReport[]       @relation("LossReportCreatedBy")
+  updatedLossReports         LossIncidentReport[]       @relation("LossReportUpdatedBy")
+  createdDoubleServiceCerts  DoubleServiceCertificate[] @relation("DoubleServiceCertCreatedBy")
+  updatedDoubleServiceCerts  DoubleServiceCertificate[] @relation("DoubleServiceCertUpdatedBy")
   notifications        SystemNotification[]
 
   @@index([email])
@@ -306,9 +308,11 @@ model MilitaryPersonnel {
   heirs                  Heir[]
   estimates              MilitaryBenefitEstimate[]
   claimApplications      BenefitClaimApplication[]
-  lossIncidentReports    LossIncidentReport[]
-  lossIncidentCasualties LossIncidentCasualty[]
-  benefitTrackings       BenefitTracking[]
+  lossIncidentReports      LossIncidentReport[]
+  lossIncidentCasualties   LossIncidentCasualty[]
+  benefitTrackings         BenefitTracking[]
+  doubleServiceCerts       DoubleServiceCertificate[]
+  fieldDutyHistories       FieldDutyHistory[]
   familyRecordsJson      String?
   documentAttachmentJson String?
 
@@ -998,5 +1002,105 @@ model SystemNotification {
   @@index([createdAt])
   @@index([userId])
   @@index([userId, isRead, createdAt])
+}
+
+// ------------------------------------------------------------------------------
+// 9. Double-Service Time Certificate (หนังสือรับรองเวลาราชการเป็นทวีคูณ)
+// ------------------------------------------------------------------------------
+
+model DoubleServiceCertificate {
+  id              String             @id @default(cuid())
+  personnelId     String?
+  personnel       MilitaryPersonnel? @relation(fields: [personnelId], references: [id], onDelete: SetNull)
+
+  // เลขที่หนังสือและข้อมูลส่วนราชการ
+  certNumber      String?            // เช่น 001 (แสดงเป็น เลขที่ ๐๐๑/๒๕๖๙)
+  certYearBE      String             @default("2569")
+  issuingOffice   String             @default("ฝ่ายกำลังพล ศูนย์ปฏิบัติการกองทัพบก")
+  issueDate       DateTime?          // วันที่ออกหนังสือ (เก็บเป็น ค.ศ.)
+
+  // ข้อมูลกำลังพลตามคำสั่งปฏิบัติหน้าที่
+  militaryId      String?
+  citizenId       String?
+  rank            String             // ยศ
+  firstName       String             // ชื่อ
+  lastName        String             // สกุล
+  position        String?            // ตำแหน่งปกติ และหน่วยต้นสังกัดปกติ ตามคำสั่งปฏิบัติหน้าที่
+  unit            String?            // หน่วยต้นสังกัดปกติ ตามคำสั่งปฏิบัติหน้าที่
+
+  // ข้อมูลคำสั่งปฏิบัติราชการ
+  dutyOrderNo     String?            // ตามคำสั่ง
+  dutyOrderDate   DateTime?          // ลงวันที่
+  dutyStartDate   DateTime?          // ตั้งแต่
+
+  // กรณีที่รับรอง: DECEASED | DISABLED | COMPLETED
+  caseType        String             @default("COMPLETED")
+  eventDate       DateTime?          // เสียชีวิตเมื่อ / ทุพพลภาพเมื่อ / จบภารกิจเมื่อ (ตามคำสั่งพ้นหน้าที่)
+  periodStartDate DateTime?          // นับเวลาราชการเป็นทวีคูณ ตั้งแต่
+  periodEndDate   DateTime?          // ถึง (กรณีจบภารกิจ = ลดลงมา 1 วัน ตามคำสั่งพ้นหน้าที่)
+  totalYears      Int                @default(0)
+  totalMonths     Int                @default(0)
+  totalDays       Int                @default(0)
+
+  // ผู้ลงนามรับรอง
+  signerRank      String             @default("พันเอก")
+  signerName      String             @default("ธราทร ชาญแก่นจันทร์")
+  signerPosition1 String             @default("รองผู้อำนวยการสำนักปกครองและบริการกำลังพล กรมกำลังพลทหารบก ทำการแทน")
+  signerPosition2 String             @default("เจ้ากรมกำลังพลทหารบก")
+
+  // สถานะเอกสารและหมายเหตุ: DRAFT | ISSUED
+  status          String             @default("DRAFT")
+  remarks         String?            @db.Text
+
+  createdByUserId   String?
+  createdByUserName String?
+  createdByUser     User?            @relation("DoubleServiceCertCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  updatedByUserId   String?
+  updatedByUserName String?
+  updatedByUser     User?            @relation("DoubleServiceCertUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([personnelId])
+  @@index([militaryId])
+  @@index([caseType])
+  @@index([status])
+  @@index([certYearBE])
+  @@index([firstName, lastName])
+  @@index([createdAt])
+}
+
+model FieldDutyHistory {
+  id               String            @id @default(cuid())
+  personnelId      String
+  personnel        MilitaryPersonnel @relation(fields: [personnelId], references: [id], onDelete: Cascade)
+
+  fieldPosition    String?           // ตำแหน่งในสนาม
+  fieldUnit        String?           // หน่วยสนาม / ฉก.
+  missionCategory  String?           // ประเภทพื้นที่ราชการสนาม (ศปก.ทบ.)
+
+  dutyOrderNo      String?           // เลขที่คำสั่งปฏิบัติหน้าที่
+  dutyOrderDate    DateTime?         // วันที่ออกคำสั่งปฏิบัติหน้าที่
+  startDate        DateTime?         // วันที่เริ่มปฏิบัติหน้าที่ตามคำสั่ง
+
+  releaseOrderNo   String?           // เลขที่คำสั่งพ้นหน้าที่ปฏิบัติราชการสนาม
+  releaseOrderDate DateTime?         // วันที่ออกคำสั่งพ้นหน้าที่
+  releaseDate      DateTime?         // วันที่พ้นตามคำสั่งพ้นหน้าที่
+
+  countedEndDate   DateTime?         // นับถึง (ลดลงมา 1 วัน ตามคำสั่งพ้นหน้าที่)
+  totalYears       Int               @default(0)
+  totalMonths      Int               @default(0)
+  totalDays        Int               @default(0)
+
+  status           String            @default("ACTIVE") // ACTIVE | COMPLETED
+  remarks          String?           @db.Text
+
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([personnelId])
+  @@index([startDate])
+  @@index([status])
+  @@index([createdAt])
 }
 

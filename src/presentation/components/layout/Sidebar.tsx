@@ -24,6 +24,7 @@ import {
   Send,
   PanelLeftClose,
   PanelLeftOpen,
+  Award,
 } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { Role } from "../../../core/domain/value-objects/enums";
@@ -144,6 +145,13 @@ export function Sidebar({ className, onNavigate, collapsed = false, onToggleColl
           href: "/documents",
           icon: FileText,
           badge: "แบบพิมพ์",
+          roles: [Role.SUPERADMIN, Role.ADMIN, Role.STAFF, Role.COMMANDER, Role.AUDITOR, Role.READONLY],
+        },
+        {
+          title: "หนังสือรับรองวันทวีคูณ",
+          href: "/double-service",
+          icon: Award,
+          badge: "ทวีคูณ",
           roles: [Role.SUPERADMIN, Role.ADMIN, Role.STAFF, Role.COMMANDER, Role.AUDITOR, Role.READONLY],
         },
         {

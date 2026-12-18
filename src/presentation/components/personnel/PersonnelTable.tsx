@@ -31,6 +31,7 @@ import {
   DialogFooter,
 } from "@/presentation/components/ui/dialog";
 import { formatCurrency } from "@/presentation/lib/utils";
+import { FieldDutyHistorySection } from "@/presentation/components/personnel/FieldDutyHistorySection";
 import {
   Shield,
   Search,
@@ -2565,6 +2566,9 @@ export function PersonnelTable() {
                 </div>
               </div>
 
+              {/* 2.5 ประวัติการช่วยราชการ / ปฏิบัติหน้าที่ราชการสนาม */}
+              <FieldDutyHistorySection personnel={selectedPersonnel} mode="view" />
+
               {/* 3. เงินเดือนและค่าตอบแทน */}
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2">
                 <span className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 text-xs">
@@ -3170,6 +3174,14 @@ export function PersonnelTable() {
                   </div>
                 </div>
               </div>
+
+              {/* ── Card 2.5: ประวัติการช่วยราชการ / ปฏิบัติหน้าที่ราชการสนาม ── */}
+              {editingPersonnel.id && (
+                <FieldDutyHistorySection
+                  personnel={{ ...editingPersonnel, id: editingPersonnel.id }}
+                  mode="edit"
+                />
+              )}
 
               {/* ── Card 3: ข้อมูลเงินเดือน / การคำนวณสิทธิ (คำสั่ง กห ที่ 160/2560) ── */}
               <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/30 p-3">
