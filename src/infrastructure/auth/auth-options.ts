@@ -107,7 +107,9 @@ async authorize(credentials, req) {
         email: user.email,
         role: user.role,
         department: user.department || undefined,
-        image: user.avatarUrl || undefined,
+        // Never embed base64 data URIs inside the JWT session cookie (4KB browser limit);
+        // UserNav fetches the full avatarUrl from GET /api/profile.
+        image: user.avatarUrl && !user.avatarUrl.startsWith("data:") ? user.avatarUrl : undefined,
         citizenId: user.citizenId || undefined,
         isActive: user.isActive,
       };
@@ -122,13 +124,25 @@ async authorize(credentials, req) {
     }),
   ],
   callbacks: {
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger, session }) {
       if (user) {
         token.id = user.id;
         token.role = (user as any).role as Role;
         token.department = (user as any).department;
         token.citizenId = (user as any).citizenId;
         token.isActive = (user as any).isActive ?? true;
+      }
+      if (trigger === "update" && session) {
+        if (typeof (session as any).name === "string") {
+          token.name = (session as any).name;
+        }
+        if ((session as any).department !== undefined) {
+          token.department = (session as any).department || undefined;
+        }
+        if ((session as any).image !== undefined) {
+          const img = (session as any).image;
+          token.picture = typeof img === "string" && !img.startsWith("data:") ? img || undefined : undefined;
+        }
       }
       return token;
     },

@@ -14,6 +14,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import http from "http";
 import https from "https";
 import { getAuthenticatedUser } from "@/infrastructure/auth/rbac-guard";
 import {
@@ -31,15 +32,109 @@ const MAX_UNIT_DETAILS_CACHE = 800;
 const CACHE_TTL_UNITS_MS = 15 * 60 * 1000; // 15 minutes
 const CACHE_TTL_UNIT_MS = 20 * 60 * 1000; // 20 minutes
 const GLOBAL_INDEX_TTL_MS = 30 * 60 * 1000; // 30 minutes
-const INDEX_WORKER_CONCURRENCY = 45;
+const PREFERRED_ROUTE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const INDEX_WORKER_CONCURRENCY = Math.min(
+  50,
+  Math.max(1, Number(process.env.PFM_CONCURRENCY || "15") || 15)
+);
 
 function getPfmBaseUrl(): string {
   return (process.env.PFM_BASE_URL ?? "https://pfm.rta.mi.th").trim().replace(/\/$/, "");
 }
 
+function getPfmFallbackUrl(): string | null {
+  const raw = process.env.PFM_FALLBACK_URL?.trim();
+  return raw ? raw.replace(/\/$/, "") : null;
+}
+
 function getPfmApiKey(): string | null {
   const key = process.env.PFM_API_KEY?.trim();
   return key ? key : null;
+}
+
+interface PfmRouteTarget {
+  key: string;
+  label: string;
+  protocol: "http:" | "https:";
+  hostname: string;
+  port: number;
+  hostHeader: string;
+  servername?: string;
+}
+
+function buildCandidateRoutes(): PfmRouteTarget[] {
+  const routes: PfmRouteTarget[] = [];
+  const seen = new Set<string>();
+
+  const add = (r: PfmRouteTarget) => {
+    if (seen.has(r.key)) return;
+    seen.add(r.key);
+    routes.push(r);
+  };
+
+  // 1. Configured PFM_BASE_URL (e.g. https://pfm.rta.mi.th or http://10.200.2.179)
+  let primaryHost = "pfm.rta.mi.th";
+  try {
+    const u = new URL(getPfmBaseUrl());
+    primaryHost = u.hostname;
+    const isHttps = u.protocol === "https:";
+    const port = u.port ? Number(u.port) : isHttps ? 443 : 80;
+    add({
+      key: `${u.protocol}//${u.hostname}:${port}`,
+      label: `PFM_BASE_URL (${u.protocol}//${u.hostname}:${port})`,
+      protocol: isHttps ? "https:" : "http:",
+      hostname: u.hostname,
+      port,
+      hostHeader: u.host,
+      servername: isHttps && !/^\d+\.\d+\.\d+\.\d+$/.test(u.hostname) ? u.hostname : undefined,
+    });
+  } catch {
+    // ignore malformed PFM_BASE_URL and rely on fallbacks
+  }
+
+  // 2. Optional explicit PFM_FALLBACK_URL (e.g. http://10.200.2.179 or http://10.200.2.179:3000)
+  const fallbackRaw = getPfmFallbackUrl();
+  if (fallbackRaw) {
+    try {
+      const u = new URL(fallbackRaw);
+      const isHttps = u.protocol === "https:";
+      const port = u.port ? Number(u.port) : isHttps ? 443 : 80;
+      add({
+        key: `${u.protocol}//${u.hostname}:${port}`,
+        label: `PFM_FALLBACK_URL (${u.protocol}//${u.hostname}:${port})`,
+        protocol: isHttps ? "https:" : "http:",
+        hostname: u.hostname,
+        port,
+        hostHeader: u.host,
+        servername: isHttps && !/^\d+\.\d+\.\d+\.\d+$/.test(u.hostname) ? u.hostname : undefined,
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  // 3. Direct RTA public gateway IP with TLS SNI (bypasses broken internal split-DNS e.g. 10.200.2.179:443)
+  add({
+    key: "https://103.146.204.39:443",
+    label: "Direct Gateway HTTPS (103.146.204.39:443)",
+    protocol: "https:",
+    hostname: "103.146.204.39",
+    port: 443,
+    hostHeader: "pfm.rta.mi.th",
+    servername: "pfm.rta.mi.th",
+  });
+
+  // 4. Plain HTTP fallback on primary hostname (in case internal server exposes port 80 without TLS)
+  add({
+    key: `http://${primaryHost}:80`,
+    label: `HTTP Fallback (${primaryHost}:80)`,
+    protocol: "http:",
+    hostname: primaryHost,
+    port: 80,
+    hostHeader: primaryHost,
+  });
+
+  return routes;
 }
 
 // ── Persistent Global Cache (survives Next.js dev HMR reloads) ───────────────
@@ -52,7 +147,12 @@ interface PfmGlobalCacheState {
   indexedUnits: number;
   totalUnitsToIndex: number;
   loadingPromise: Promise<PfmNormalizedPersonnel[]> | null;
-  keepAliveAgent: https.Agent;
+  lastError: string | null;
+  lastErrorAt: number;
+  preferredRouteKey: string | null;
+  preferredRouteAt: number;
+  httpsAgent: https.Agent;
+  httpAgent: http.Agent;
 }
 
 const globalForPfm = globalThis as unknown as {
@@ -70,9 +170,18 @@ function getCache(): PfmGlobalCacheState {
       indexedUnits: 0,
       totalUnitsToIndex: 0,
       loadingPromise: null,
-      keepAliveAgent: new https.Agent({
+      lastError: null,
+      lastErrorAt: 0,
+      preferredRouteKey: null,
+      preferredRouteAt: 0,
+      httpsAgent: new https.Agent({
         keepAlive: true,
-        maxSockets: 64,
+        maxSockets: 32,
+        keepAliveMsecs: 15000,
+      }),
+      httpAgent: new http.Agent({
+        keepAlive: true,
+        maxSockets: 32,
         keepAliveMsecs: 15000,
       }),
     };
@@ -91,94 +200,138 @@ function setUnitDetailsCache(unitId: string, data: any, now: number) {
   cache.set(unitId, { timestamp: now, data });
 }
 
-/**
- * Robust fetch helper to connect to PFM API
- * 1. Standard HTTPS fetch to PFM_BASE_URL (https://pfm.rta.mi.th)
- * 2. Fallback to direct RTA gateway IP (103.146.204.39) with TLS SNI
- */
-async function fetchFromPfm(endpointPath: string, timeoutMs = 7000): Promise<any> {
-  const apiKey = getPfmApiKey();
-  if (!apiKey) {
-    throw new Error("PFM_API_KEY is not configured");
-  }
+function requestPfmRoute(
+  route: PfmRouteTarget,
+  endpointPath: string,
+  apiKey: string,
+  timeoutMs: number
+): Promise<{ status: number; body: any }> {
+  const cache = getCache();
+  const isHttps = route.protocol === "https:";
+  const mod = isHttps ? https : http;
 
-  const baseUrl = getPfmBaseUrl();
-  const pfmHeaders = {
-    "x-api-key": apiKey,
-    Accept: "application/json",
-    "User-Agent": "wer-rta-benefit-system/2.0",
-  };
-
-  try {
-    const res = await fetch(`${baseUrl}${endpointPath}`, {
-      headers: pfmHeaders,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-    if (res.ok) {
-      return await res.json();
-    }
-
-    if (res.status === 404) {
-      return { success: false, notFound: true, status: 404 };
-    }
-
-    const errJson = await res.json().catch(() => ({}));
-    return {
-      success: false,
-      error: errJson.error?.message || `PFM API status ${res.status}`,
-      status: res.status,
-    };
-  } catch (err: any) {
-    console.warn(
-      `[pfm-search] Standard fetch failed (${err?.message}), attempting direct gateway...`
-    );
-  }
-
-  // Fallback attempt: direct gateway IP with keep-alive agent + TLS SNI
-  const agent = getCache().keepAliveAgent;
   return new Promise((resolve, reject) => {
-    const req = https.request(
+    const req = mod.request(
       {
-        hostname: "103.146.204.39",
-        port: 443,
+        hostname: route.hostname,
+        port: route.port,
         path: endpointPath,
         method: "GET",
-        agent,
+        agent: isHttps ? cache.httpsAgent : cache.httpAgent,
         headers: {
-          Host: "pfm.rta.mi.th",
+          Host: route.hostHeader,
           "x-api-key": apiKey,
           Accept: "application/json",
-          "User-Agent": "wer-rta-benefit-system/2.0",
+          "User-Agent": "wer-rta-benefit-system/2.1",
         },
-        rejectUnauthorized: false,
-        servername: "pfm.rta.mi.th",
-        timeout: timeoutMs + 2000,
+        ...(isHttps
+          ? {
+              rejectUnauthorized: false,
+              servername: route.servername,
+            }
+          : {}),
+        timeout: timeoutMs,
       },
       (res) => {
         let data = "";
         res.on("data", (chunk) => (data += chunk));
         res.on("end", () => {
+          const status = res.statusCode ?? 0;
+          if (status === 404) {
+            resolve({ status: 404, body: { success: false, notFound: true, status: 404 } });
+            return;
+          }
           try {
-            if (res.statusCode === 404) {
-              resolve({ success: false, notFound: true, status: 404 });
-              return;
-            }
-            resolve(JSON.parse(data));
+            const parsed = JSON.parse(data);
+            resolve({ status, body: parsed });
           } catch {
-            reject(new Error("Invalid JSON from PFM API"));
+            // Non-JSON response (e.g. HTML 502/403 from proxy or redirect page)
+            reject(
+              new Error(
+                `HTTP ${status} non-JSON response (${data.slice(0, 80).replace(/\s+/g, " ")})`
+              )
+            );
           }
         });
       }
     );
 
-    req.on("error", (e) => reject(e));
+    req.on("error", (e: any) => reject(e));
     req.on("timeout", () => {
       req.destroy();
-      reject(new Error("PFM API request timeout"));
+      reject(new Error(`Timeout after ${timeoutMs}ms`));
     });
     req.end();
   });
+}
+
+/**
+ * Robust fetch helper to connect to PFM API across both internet and internal RTA networks.
+ * Tries candidate routes in order, remembers the working route (sticky for 15 min) so
+ * subsequent requests across 680+ units skip dead/unreachable routes with zero wasted timeout.
+ */
+async function fetchFromPfm(endpointPath: string, timeoutMs = 5500): Promise<any> {
+  const apiKey = getPfmApiKey();
+  if (!apiKey) {
+    throw new Error("PFM_API_KEY is not configured");
+  }
+
+  const cache = getCache();
+  const candidates = buildCandidateRoutes();
+  const now = Date.now();
+
+  // Promote the last working route to index 0
+  if (cache.preferredRouteKey && now - cache.preferredRouteAt < PREFERRED_ROUTE_TTL_MS) {
+    const idx = candidates.findIndex((r) => r.key === cache.preferredRouteKey);
+    if (idx > 0) {
+      const [pref] = candidates.splice(idx, 1);
+      candidates.unshift(pref);
+    }
+  }
+
+  const errors: string[] = [];
+
+  for (let i = 0; i < candidates.length; i++) {
+    const route = candidates[i];
+    // Use tighter timeout when probing non-preferred routes so fallback triggers quickly
+    const attemptTimeout = i === 0 && cache.preferredRouteKey === route.key ? timeoutMs : Math.min(timeoutMs, 3500);
+    try {
+      const { status, body } = await requestPfmRoute(route, endpointPath, apiKey, attemptTimeout);
+
+      // Auth errors mean the route is reachable but the API key is invalid — don't retry other routes
+      if (status === 401 || status === 403) {
+        return {
+          success: false,
+          error: body?.error?.message || `PFM API ปฏิเสธการยืนยันตัวตน (HTTP ${status}) — กรุณาตรวจสอบ PFM_API_KEY`,
+          status,
+        };
+      }
+
+      if (status === 404) {
+        cache.preferredRouteKey = route.key;
+        cache.preferredRouteAt = Date.now();
+        return body;
+      }
+
+      if (status >= 200 && status < 300) {
+        cache.preferredRouteKey = route.key;
+        cache.preferredRouteAt = Date.now();
+        return body;
+      }
+
+      errors.push(`${route.key}: HTTP ${status} ${body?.error?.message || ""}`.trim());
+    } catch (err: any) {
+      const code = err?.code ? `${err.code} ` : "";
+      errors.push(`${route.key}: ${code}${err?.message || err}`.trim());
+      if (cache.preferredRouteKey === route.key) {
+        cache.preferredRouteKey = null;
+      }
+    }
+  }
+
+  const summary = errors.join(" | ");
+  console.error(`[pfm-search] All PFM routes failed for ${endpointPath}: ${summary}`);
+  throw new Error(`ไม่สามารถเชื่อมต่อ PFM API ได้ (${summary})`);
 }
 
 async function fetchUnitsList(): Promise<{ items: any[]; cached: boolean }> {
@@ -280,11 +433,13 @@ function ensurePfmGlobalIndexBuild(): Promise<PfmNormalizedPersonnel[]> {
       cache.personnelIndex = builtList;
       cache.indexTimestamp = Date.now();
       cache.indexReady = true;
+      cache.lastError = null;
       return builtList;
     } catch (err: any) {
-      if (process.env.NODE_ENV !== "production") {
-        console.warn("[pfm-search] Background index failed:", err?.message || err);
-      }
+      const msg = err?.message || String(err);
+      cache.lastError = msg;
+      cache.lastErrorAt = Date.now();
+      console.error("[pfm-search] Background index failed:", msg);
       return cache.personnelIndex;
     } finally {
       cache.loadingPromise = null;
@@ -326,6 +481,56 @@ export async function GET(req: NextRequest) {
   const lastName = (searchParams.get("lastName") ?? "").trim();
   const militaryId = (searchParams.get("militaryId") ?? "").trim();
   const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit") ?? "50")));
+
+  // ── Mode -1: Connectivity Diagnostics (no secrets exposed) ───────────────
+  if (mode === "diagnose") {
+    const apiKey = getPfmApiKey()!;
+    const candidates = buildCandidateRoutes();
+    const results = await Promise.all(
+      candidates.map(async (route) => {
+        const t0 = Date.now();
+        try {
+          const { status, body } = await requestPfmRoute(
+            route,
+            "/api/v1/external/units?limit=1",
+            apiKey,
+            4000
+          );
+          return {
+            route: route.label,
+            key: route.key,
+            ok: status >= 200 && status < 300 && Boolean(body?.success),
+            status,
+            latencyMs: Date.now() - t0,
+            error: body?.error?.message || (status >= 400 ? `HTTP ${status}` : null),
+          };
+        } catch (err: any) {
+          return {
+            route: route.label,
+            key: route.key,
+            ok: false,
+            status: 0,
+            latencyMs: Date.now() - t0,
+            error: `${err?.code ? `${err.code}: ` : ""}${err?.message || err}`,
+          };
+        }
+      })
+    );
+    const cache = getCache();
+    return NextResponse.json({
+      success: results.some((r) => r.ok),
+      preferredRoute: cache.preferredRouteKey,
+      lastError: cache.lastError,
+      env: {
+        hasApiKey: Boolean(apiKey),
+        pfmBaseUrl: getPfmBaseUrl(),
+        pfmFallbackUrl: getPfmFallbackUrl(),
+        concurrency: INDEX_WORKER_CONCURRENCY,
+      },
+      results,
+      latencyMs: Date.now() - startedAt,
+    });
+  }
 
   // ── Mode 0: Index status / manual pre-warm trigger ───────────────────────
   if (mode === "status" || mode === "warm") {
@@ -499,16 +704,30 @@ export async function GET(req: NextRequest) {
   if (firstName || lastName || militaryId) {
     try {
       const cache = getCache();
+      cache.lastError = null;
       const buildPromise = ensurePfmGlobalIndexBuild();
 
-      // If index isn't ready yet, wait up to 4.5s for full completion, otherwise return progressive matches immediately!
+      // Wait up to 8s so route fallback + initial large units can complete before responding
       if (!cache.indexReady) {
         await Promise.race([
           buildPromise,
-          new Promise<void>((resolve) => setTimeout(resolve, 4500)),
+          new Promise<void>((resolve) => setTimeout(resolve, 8000)),
         ]);
       } else {
         await buildPromise;
+      }
+
+      // If the index build completely failed with 0 records, surface the real error instead of "0/0 กำลังดึงดัชนี"
+      if (!cache.indexReady && !cache.loadingPromise && cache.personnelIndex.length === 0 && cache.lastError) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: cache.lastError,
+            code: "PFM_UNREACHABLE",
+            latencyMs: Date.now() - startedAt,
+          },
+          { status: 502 }
+        );
       }
 
       const { items, total } = searchPfmIndex(cache.personnelIndex, {
