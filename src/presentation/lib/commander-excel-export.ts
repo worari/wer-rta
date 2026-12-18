@@ -76,7 +76,14 @@ export function exportCommanderSummaryExcel(
       "คำสั่งปฏิบัติราชการสนาม": safeCell(p.fieldDutyOrderNo || "-"),
       "เงินเดือน (บาท)": Number(p.salary || 0),
       "ค่าตอบแทน/เงินเพิ่ม (บาท)": Number(p.compensationAmount || 0) + Number(p.additionalPay || 0),
-      "คู่สมรส": safeCell(p.spouse?.fullName || "ไม่มี"),
+      "คู่สมรส": safeCell(
+        p.spouse
+          ? [
+              p.spouse.fullName,
+              ...(ext?.additionalSpouses || []).map((s) => `${s.title || ""}${s.firstName} ${s.lastName}`.trim()),
+            ].join(", ")
+          : "ไม่มี"
+      ),
       "จำนวนบุตร (คน)": p.children?.length || 0,
       "บิดา": safeCell(
         ext?.father
@@ -119,10 +126,11 @@ export function exportCommanderSummaryExcel(
 
     if (p.spouse) {
       const spAny = p.spouse as any;
+      const extraSpouses = ext?.additionalSpouses || [];
       familyRows.push({
         "เลขประจำตัวทหาร": safeCell(p.militaryId),
         "กำลังพล": safeCell(pName),
-        "ความสัมพันธ์": "คู่สมรส",
+        "ความสัมพันธ์": extraSpouses.length > 0 ? "คู่สมรสคนที่ 1 (หลัก)" : "คู่สมรส",
         "ลำดับทายาท": "ทายาทพิเศษ",
         "ชื่อ-นามสกุล": safeCell(p.spouse.fullName),
         "สถานะ": spAny.isAlive === false ? "เสียชีวิต" : "มีชีวิต",
@@ -132,6 +140,22 @@ export function exportCommanderSummaryExcel(
         "รายได้/เดือน (บาท)": Number(ext?.spouseExtra?.monthlyIncome || 0),
         "เบอร์โทรศัพท์": safeCell(spAny.phone || "-"),
         "ที่อยู่": safeCell(spAny.address || "-"),
+      });
+      extraSpouses.forEach((sp, sIdx) => {
+        familyRows.push({
+          "เลขประจำตัวทหาร": safeCell(p.militaryId),
+          "กำลังพล": safeCell(pName),
+          "ความสัมพันธ์": `คู่สมรสคนที่ ${sIdx + 2} (ศาสนาอิสลาม)`,
+          "ลำดับทายาท": "ทายาทพิเศษ",
+          "ชื่อ-นามสกุล": safeCell(`${sp.title || ""}${sp.firstName} ${sp.lastName}`.trim()),
+          "สถานะ": sp.isAlive === false ? "เสียชีวิต" : "มีชีวิต",
+          "อายุ (ปี)": Number(sp.age || 0) || "-",
+          "การศึกษา": safeCell(sp.educationLevel || "-"),
+          "อาชีพ": safeCell(sp.occupation || "-"),
+          "รายได้/เดือน (บาท)": Number(sp.monthlyIncome || 0),
+          "เบอร์โทรศัพท์": safeCell(sp.phone || "-"),
+          "ที่อยู่": safeCell(sp.address || "-"),
+        });
       });
     }
 

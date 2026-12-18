@@ -56,7 +56,7 @@ export function PersonnelCommanderSummaryModal({
 
   const p = personnel;
   const ext = p.extendedFamily;
-  const housePhotos = (ext?.housePhotos || []).slice(0, 3);
+  const housePhotos = (ext?.housePhotos || []).slice(0, 4);
 
   // Build unified family rows for display
   const familyRows: Array<{
@@ -73,8 +73,9 @@ export function PersonnelCommanderSummaryModal({
 
   if (p.spouse) {
     const spAny = p.spouse as any;
+    const extraSpouses = ext?.additionalSpouses || [];
     familyRows.push({
-      relation: "คู่สมรส",
+      relation: extraSpouses.length > 0 ? "คู่สมรสคนที่ 1 (หลัก)" : "คู่สมรส",
       heirOrder: "ทายาทพิเศษ",
       name: p.spouse.fullName,
       isAlive: spAny.isAlive !== false,
@@ -83,6 +84,19 @@ export function PersonnelCommanderSummaryModal({
       occupation: ext?.spouseExtra?.occupation || "-",
       income: Number(ext?.spouseExtra?.monthlyIncome || 0),
       contact: spAny.phone || "-",
+    });
+    extraSpouses.forEach((sp, sIdx) => {
+      familyRows.push({
+        relation: `คู่สมรสคนที่ ${sIdx + 2} (ศาสนาอิสลาม)`,
+        heirOrder: "ทายาทพิเศษ",
+        name: `${sp.title || ""}${sp.firstName} ${sp.lastName}`.trim(),
+        isAlive: sp.isAlive !== false,
+        age: sp.age ? `${sp.age} ปี` : "-",
+        education: sp.educationLevel || "-",
+        occupation: sp.occupation || "-",
+        income: Number(sp.monthlyIncome || 0),
+        contact: sp.phone || "-",
+      });
     });
   }
 
@@ -500,11 +514,11 @@ export function PersonnelCommanderSummaryModal({
               </div>
             </div>
 
-            {/* Section 4: Housing Condition & 3 House Photos */}
+            {/* Section 4: Housing Condition & up to 4 House Photos */}
             <div>
               <div className="flex items-center justify-between bg-slate-100 border-l-4 border-slate-800 px-2.5 py-0.5 mb-1.5">
                 <span className="font-bold" style={{ fontSize: "13.5pt" }}>
-                  4. สภาพบ้านพักอาศัย &amp; ภาพถ่ายสภาพบ้านพัก ({housePhotos.length} / 3 รูป)
+                  4. สภาพบ้านพักอาศัย &amp; ภาพถ่ายสภาพบ้านพัก ({housePhotos.length} / 4 รูป)
                 </span>
                 <span className="font-semibold" style={{ fontSize: "11.5pt" }}>
                   {ext?.housingStatus ? HOUSING_STATUS_LABELS[ext.housingStatus] : "ยังไม่ระบุสถานภาพบ้านพัก"}
@@ -519,13 +533,13 @@ export function PersonnelCommanderSummaryModal({
               )}
 
               {housePhotos.length > 0 ? (
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className={housePhotos.length === 4 ? "grid grid-cols-2 gap-2.5" : "grid grid-cols-3 gap-2.5"}>
                   {housePhotos.map((photo, idx) => (
                     <div key={photo.id || idx} className="border border-slate-300 rounded overflow-hidden">
                       <img
                         src={photo.url}
                         alt={photo.caption}
-                        className="w-full h-[38mm] object-cover bg-slate-100"
+                        className="w-full h-[36mm] object-cover bg-slate-100"
                       />
                       <div className="text-center px-1.5 py-0.5 bg-slate-50 border-t border-slate-200 truncate" style={{ fontSize: "10pt" }}>
                         รูปที่ {idx + 1}: {photo.caption || "สภาพบ้านพัก"}
@@ -536,7 +550,7 @@ export function PersonnelCommanderSummaryModal({
               ) : (
                 <div className="border border-dashed border-slate-300 rounded p-4 flex items-center justify-center gap-2 text-slate-400" style={{ fontSize: "11.5pt" }}>
                   <Home className="h-4 w-4" />
-                  <span>ยังไม่มีภาพถ่ายสภาพบ้านพัก (สามารถแนบได้ 2–3 รูปในเมนู ข้อมูลครอบครัว)</span>
+                  <span>ยังไม่มีภาพถ่ายสภาพบ้านพัก (สามารถแนบได้สูงสุด 4 รูปในเมนู ข้อมูลครอบครัว)</span>
                 </div>
               )}
             </div>

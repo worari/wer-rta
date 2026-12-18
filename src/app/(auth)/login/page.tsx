@@ -10,6 +10,8 @@ import { Button } from "../../../presentation/components/ui/button";
 import { Input } from "../../../presentation/components/ui/input";
 import { Label } from "../../../presentation/components/ui/label";
 import { Badge } from "../../../presentation/components/ui/badge";
+import { ValidatedField } from "../../../presentation/components/ui/validated-field";
+import { toast } from "sonner";
 import {
   Lock,
   Mail,
@@ -53,7 +55,29 @@ function LoginForm() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+
+  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const emailValidationError =
+    emailTouched && email.length > 0 && !isEmailValid
+      ? "รูปแบบอีเมลไม่ถูกต้อง (เช่น name@army.mod.go.th)"
+      : null;
+  const emailState = !email
+    ? "idle"
+    : isEmailValid
+    ? "valid"
+    : emailTouched
+    ? "error"
+    : "idle";
+  const passwordState = !password
+    ? passwordTouched
+      ? "error"
+      : "idle"
+    : password.length >= 4
+    ? "valid"
+    : "idle";
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
@@ -88,6 +112,7 @@ function LoginForm() {
           setError("อีเมลหรือรหัสผ่านไม่ถูกต้อง หรือบัญชีอยู่ระหว่างรอการอนุมัติสิทธิ์");
         }
       } else {
+        toast.success("เข้าสู่ระบบเรียบร้อยแล้ว กำลังเข้าสู่แดชบอร์ด...");
         router.push(callbackUrl);
         router.refresh();
       }
@@ -187,17 +212,11 @@ function LoginForm() {
           {!forgotSuccess && (
             <Button
               onClick={handleForgotPassword}
-              disabled={forgotLoading}
+              loading={forgotLoading}
+              loadingText="กำลังส่งลิงค์..."
               className="flex-1 bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] hover:from-[#0c3d4a] hover:to-[#172e6e] text-white border-0"
             >
-              {forgotLoading ? (
-                <>
-                  <RotateCcw className="h-4 w-4 animate-spin" />
-                  กำลังส่ง...
-                </>
-              ) : (
-                "ส่งลิงค์รีเซ็ต"
-              )}
+              ส่งลิงค์รีเซ็ต
             </Button>
           )}
         </div>
@@ -223,10 +242,11 @@ function LoginForm() {
             </div>
           </Link>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">
-            ระบบ WeR-RTA : บริหารจัดการสิทธิและสวัสดิการกำลังพล
+            WeR-RTA (Welfare and Rights Royal Thai Army)
           </h1>
-          <p className="text-xs font-medium text-slate-600">
-            ศูนย์ปฏิบัติการกองทัพบก (ศปก.ทบ.) • กรมกำลังพลทหารบก (กพ.ทบ.)
+          <p className="text-xs font-medium text-slate-600 leading-relaxed">
+            ส่วนกำลังพล ฝ่ายกำลังพล ศูนย์ปฏิบัติการกองทัพบก (ฝกพ.ศปก.ทบ.)<br />
+            และ กองสิทธิกำลังพล กรมกำลังพลทหารบก (กสพ.สปบ.กพ.ทบ.)
           </p>
         </div>
 
@@ -262,8 +282,13 @@ function LoginForm() {
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="email" className="text-xs font-semibold text-slate-700">อีเมลผู้ใช้งาน (Email)</Label>
+              <ValidatedField
+                label="อีเมลผู้ใช้งาน (Email)"
+                htmlFor="email"
+                state={emailState}
+                error={emailValidationError}
+                successMessage="รูปแบบถูกต้อง"
+              >
                 <div className="relative">
                   <Mail className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                   <Input
@@ -271,15 +296,21 @@ function LoginForm() {
                     type="email"
                     required
                     value={email}
+                    validationState={emailState}
+                    onBlur={() => setEmailTouched(true)}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="pl-9 text-xs font-mono h-9 rounded-md bg-white border-slate-300 text-slate-900"
+                    className="pl-9 text-xs font-mono h-9 rounded-md"
                     placeholder="name@army.mod.go.th"
                   />
                 </div>
-              </div>
+              </ValidatedField>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="password" className="text-xs font-semibold text-slate-700">รหัสผ่าน (Password)</Label>
+              <ValidatedField
+                label="รหัสผ่าน (Password)"
+                htmlFor="password"
+                state={passwordState}
+                error={passwordTouched && !password ? "กรุณากรอกรหัสผ่าน" : null}
+              >
                 <div className="relative">
                   <Lock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                   <Input
@@ -287,28 +318,31 @@ function LoginForm() {
                     type={showPassword ? "text" : "password"}
                     required
                     value={password}
+                    validationState={passwordState}
+                    onBlur={() => setPasswordTouched(true)}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="pl-9 pr-9 text-xs h-9 rounded-md bg-white border-slate-300 text-slate-900"
+                    className="pl-9 pr-9 text-xs h-9 rounded-md"
                     placeholder="••••••••"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700 transition-colors"
+                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700 transition-colors press-feedback"
                     aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
-              </div>
+              </ValidatedField>
 
               <Button
                 type="submit"
-                disabled={isLoading}
+                loading={isLoading}
+                loadingText="กำลังตรวจสอบความปลอดภัย..."
                 className="w-full bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] hover:from-[#0c3d4a] hover:to-[#172e6e] text-white font-semibold text-xs sm:text-sm py-2.5 shadow-sm rounded-md gap-1.5 border-0"
               >
                 <KeyRound className="h-4 w-4 text-amber-300" />
-                {isLoading ? "กำลังตรวจสอบความปลอดภัย..." : "เข้าสู่ระบบงาน กองทัพบก"}
+                เข้าสู่ระบบงาน กองทัพบก
               </Button>
             </form>
 

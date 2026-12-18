@@ -9,6 +9,9 @@ import { Button } from "../../../presentation/components/ui/button";
 import { Input } from "../../../presentation/components/ui/input";
 import { Label } from "../../../presentation/components/ui/label";
 import { Badge } from "../../../presentation/components/ui/badge";
+import { ValidatedField } from "../../../presentation/components/ui/validated-field";
+import { PasswordStrengthMeter, evaluatePasswordStrength } from "../../../presentation/components/ui/password-strength-meter";
+import { toast } from "sonner";
 import {
     Lock,
     Mail,
@@ -135,6 +138,7 @@ export default function RegisterPage() {
             const data = await response.json();
 
             if (data.success) {
+                toast.success("ลงทะเบียนสำเร็จ! รอผู้ดูแลระบบอนุมัติสิทธิ์เข้าใช้งาน");
                 setSuccess(true);
                 setTimeout(() => {
                     router.push("/login?registered=true");
@@ -179,10 +183,11 @@ export default function RegisterPage() {
                         </div>
                     </Link>
                     <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                        ระบบสิทธิประโยชน์กำลังพล ทบ.
+                        WeR-RTA (Welfare and Rights Royal Thai Army)
                     </h1>
-                    <p className="text-xs font-medium text-slate-600">
-                        กรมกำลังพลทหารบก (กพ.ทบ.) • กองสิทธิกำลังพล สำนักปกครองและบริการกำลังพล กองทัพบก
+                    <p className="text-xs font-medium text-slate-600 leading-relaxed">
+                        ส่วนกำลังพล ฝ่ายกำลังพล ศูนย์ปฏิบัติการกองทัพบก (ฝกพ.ศปก.ทบ.)<br />
+                        และ กองสิทธิกำลังพล กรมกำลังพลทหารบก (กสพ.สปบ.กพ.ทบ.)
                     </p>
                 </div>
 
@@ -234,8 +239,13 @@ export default function RegisterPage() {
                             </div>
                         ) : (
                         <form onSubmit={handleSubmit} className="space-y-4">
-                            <div className="space-y-1.5">
-                                <Label htmlFor="name">ชื่อ-นามสกุล (Name)</Label>
+                            <ValidatedField
+                                label="ชื่อ-นามสกุล (Name)"
+                                htmlFor="name"
+                                required
+                                state={formData.name.trim().length >= 3 ? "valid" : "idle"}
+                                successMessage="ครบถ้วน"
+                            >
                                 <div className="relative">
                                     <User className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                                     <Input
@@ -244,15 +254,29 @@ export default function RegisterPage() {
                                         type="text"
                                         required
                                         value={formData.name}
+                                        validationState={formData.name.trim().length >= 3 ? "valid" : "idle"}
                                         onChange={handleChange}
                                         className="pl-9 text-xs font-mono"
                                         placeholder="พ.อ. พงศกร พิทักษ์สิทธิ์"
                                     />
                                 </div>
-                            </div>
+                            </ValidatedField>
 
-                            <div className="space-y-1.5">
-                                <Label htmlFor="email">อีเมลผู้ใช้งาน (Email)</Label>
+                            <ValidatedField
+                                label="อีเมลผู้ใช้งาน (Email)"
+                                htmlFor="email"
+                                required
+                                state={
+                                    emailError
+                                        ? "error"
+                                        : formData.email.length > 0 && !emailError
+                                        ? "valid"
+                                        : "idle"
+                                }
+                                error={emailError}
+                                successMessage="อีเมลถูกต้อง"
+                                hint="ระบุอีเมลราชการหรืออีเมลส่วนบุคคลสำหรับลงชื่อเข้าใช้"
+                            >
                                 <div className="relative">
                                     <Mail className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                                     <Input
@@ -261,22 +285,33 @@ export default function RegisterPage() {
                                         type="email"
                                         required
                                         value={formData.email}
+                                        validationState={
+                                            emailError
+                                                ? "error"
+                                                : formData.email.length > 0 && !emailError
+                                                ? "valid"
+                                                : "idle"
+                                        }
                                         onChange={handleChange}
                                         className="pl-9 text-xs font-mono"
                                         placeholder="name@rta.mi.th หรือ email@example.com"
                                     />
                                 </div>
-                                {emailError && (
-                                    <p className="text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1">
-                                        <AlertCircle className="h-3.5 w-3.5" />
-                                        {emailError}
-                                    </p>
-                                )}
-                                <p className="text-xs text-slate-400">ระบุอีเมลราชการหรืออีเมลส่วนบุคคลสำหรับลงชื่อเข้าใช้</p>
-                            </div>
+                            </ValidatedField>
 
-                            <div className="space-y-1.5">
-                                <Label htmlFor="password">รหัสผ่าน (Password)</Label>
+                            <ValidatedField
+                                label="รหัสผ่าน (Password)"
+                                htmlFor="password"
+                                required
+                                state={
+                                    !formData.password
+                                        ? "idle"
+                                        : evaluatePasswordStrength(formData.password).isValid
+                                        ? "valid"
+                                        : "warning"
+                                }
+                                successMessage="ปลอดภัยสูง"
+                            >
                                 <div className="relative">
                                     <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                                     <Input
@@ -285,46 +320,47 @@ export default function RegisterPage() {
                                         type={showPassword ? "text" : "password"}
                                         required
                                         value={formData.password}
+                                        validationState={
+                                            !formData.password
+                                                ? "idle"
+                                                : evaluatePasswordStrength(formData.password).isValid
+                                                ? "valid"
+                                                : "warning"
+                                        }
                                         onChange={handleChange}
-                                        className="pl-9 text-xs"
+                                        className="pl-9 pr-9 text-xs"
                                         placeholder="••••••••"
                                     />
                                     <button
                                         type="button"
                                         onClick={() => setShowPassword(!showPassword)}
-                                        className="absolute right-3 top-2.5 text-muted-foreground hover:text-slate-600"
+                                        className="absolute right-3 top-2.5 text-muted-foreground hover:text-slate-600 press-feedback"
+                                        aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
                                     >
                                         {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                     </button>
                                 </div>
-                                {formData.password && (
-                                    <div className="space-y-2 mt-2">
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-xs text-muted-foreground">ความปลอดภัยของรหัสผ่าน:</span>
-                                            <span className={`text-xs font-medium ${passwordStrength <= 20 ? 'text-red-600' : passwordStrength <= 60 ? 'text-yellow-600' : 'text-green-600'}`}>{getPasswordStrengthText()}</span>
-                                        </div>
-                                        <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-1.5">
-                                            <div
-                                                className={`h-1.5 rounded-full transition-all ${getPasswordStrengthColor()}`}
-                                                style={{ width: `${passwordStrength}%` }}
-                                            ></div>
-                                        </div>
-                                        {passwordErrors.length > 0 && (
-                                            <ul className="text-xs text-rose-600 dark:text-rose-400 space-y-1">
-                                                {passwordErrors.map((error, idx) => (
-                                                    <li key={idx} className="flex items-center gap-1">
-                                                        <AlertCircle className="h-3 w-3" />
-                                                        {error}
-                                                    </li>
-                                                ))}
-                                            </ul>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
+                                <PasswordStrengthMeter password={formData.password} className="mt-2" />
+                            </ValidatedField>
 
-                            <div className="space-y-1.5">
-                                <Label htmlFor="confirmPassword">ยืนยันรหัสผ่าน (Confirm Password)</Label>
+                            <ValidatedField
+                                label="ยืนยันรหัสผ่าน (Confirm Password)"
+                                htmlFor="confirmPassword"
+                                required
+                                state={
+                                    !formData.confirmPassword
+                                        ? "idle"
+                                        : formData.password === formData.confirmPassword
+                                        ? "valid"
+                                        : "error"
+                                }
+                                error={
+                                    formData.confirmPassword && formData.password !== formData.confirmPassword
+                                        ? "รหัสผ่านไม่ตรงกัน"
+                                        : null
+                                }
+                                successMessage="รหัสผ่านตรงกัน"
+                            >
                                 <div className="relative">
                                     <KeyRound className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                                     <Input
@@ -333,31 +369,27 @@ export default function RegisterPage() {
                                         type={showConfirmPassword ? "text" : "password"}
                                         required
                                         value={formData.confirmPassword}
+                                        validationState={
+                                            !formData.confirmPassword
+                                                ? "idle"
+                                                : formData.password === formData.confirmPassword
+                                                ? "valid"
+                                                : "error"
+                                        }
                                         onChange={handleChange}
-                                        className="pl-9 text-xs"
+                                        className="pl-9 pr-9 text-xs"
                                         placeholder="••••••••"
                                     />
                                     <button
                                         type="button"
                                         onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                                        className="absolute right-3 top-2.5 text-muted-foreground hover:text-slate-600"
+                                        className="absolute right-3 top-2.5 text-muted-foreground hover:text-slate-600 press-feedback"
+                                        aria-label={showConfirmPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
                                     >
                                         {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                     </button>
                                 </div>
-                                {formData.confirmPassword && formData.password !== formData.confirmPassword && (
-                                    <p className="text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1">
-                                        <AlertCircle className="h-3.5 w-3.5" />
-                                        รหัสผ่านไม่ตรงกัน
-                                    </p>
-                                )}
-                                {formData.confirmPassword && formData.password === formData.confirmPassword && (
-                                    <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1">
-                                        <CheckCircle className="h-3.5 w-3.5" />
-                                        รหัสผ่านตรงกัน
-                                    </p>
-                                )}
-                            </div>
+                            </ValidatedField>
 
                             <div className="space-y-1.5">
                                 <Label htmlFor="role">บทบาท (Role)</Label>
@@ -368,7 +400,7 @@ export default function RegisterPage() {
                                         name="role"
                                         value={formData.role}
                                         onChange={handleChange}
-                                        className="w-full pl-9 pr-4 py-2 text-xs border rounded-md bg-background"
+                                        className="w-full pl-9 pr-4 py-2 text-xs border border-slate-300 rounded-lg bg-white transition-all"
                                     >
                                         <option value="STAFF">นายทหารฝ่ายสวัสดิการ (Staff)</option>
                                         <option value="COMMANDER">ผู้บังคับบัญชา (Commander)</option>
@@ -380,11 +412,12 @@ export default function RegisterPage() {
 
                             <Button
                                 type="submit"
-                                disabled={isLoading}
+                                loading={isLoading}
+                                loadingText="กำลังสร้างบัญชี..."
                                 className="w-full bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] hover:from-[#0c3d4a] hover:to-[#172e6e] text-white font-semibold text-xs sm:text-sm py-2.5 shadow-sm gap-1.5 border-0"
                             >
                                 <UserPlus className="h-4 w-4 text-amber-300" />
-                                {isLoading ? "กำลังสร้างบัญชี..." : "สมัครสมาชิก"}
+                                สมัครสมาชิก
                             </Button>
                         </form>
                         )}

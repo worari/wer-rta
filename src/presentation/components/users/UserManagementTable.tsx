@@ -6,6 +6,16 @@ import { Button } from "@/presentation/components/ui/button";
 import { Badge } from "@/presentation/components/ui/badge";
 import { Input } from "@/presentation/components/ui/input";
 import { Label } from "@/presentation/components/ui/label";
+import { Switch } from "@/presentation/components/ui/switch";
+import { TableSkeleton } from "@/presentation/components/ui/skeleton";
+import { CopyButton } from "@/presentation/components/ui/copy-button";
+import { HoldToConfirmButton } from "@/presentation/components/ui/hold-to-confirm";
+import { PasswordStrengthMeter, evaluatePasswordStrength } from "@/presentation/components/ui/password-strength-meter";
+import { ValidatedField } from "@/presentation/components/ui/validated-field";
+import { PullToRefresh } from "@/presentation/components/ui/pull-to-refresh";
+import { SwipeActionItem } from "@/presentation/components/ui/swipe-action-item";
+import { executeWithUndo } from "@/presentation/lib/undo-toast";
+import { toast } from "sonner";
 import {
   Table,
   TableHeader,
@@ -53,7 +63,10 @@ export function UserManagementTable() {
   const [newEmail, setNewEmail] = useState("");
   const [newRole, setNewRole] = useState<Role>(Role.COMMANDER);
   const [newDepartment, setNewDepartment] = useState("กรมกำลังพลทหารบก (กพ.ทบ.)");
-  const [newPassword, setNewPassword] = useState("password1234");
+  const [newPassword, setNewPassword] = useState("Rta@2569!");
+  const [creatingUser, setCreatingUser] = useState(false);
+
+  const isNewEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail.trim());
 
   const fetchUsers = async () => {
     try {
@@ -72,54 +85,80 @@ export function UserManagementTable() {
     fetchUsers();
   }, []);
 
-  const handleToggleUserStatus = async (user: any, newStatus: boolean) => {
+  const handleToggleUserStatus = (user: any, newStatus: boolean) => {
     const actionText = newStatus ? "อนุมัติสิทธิ์เข้าใช้งาน" : "ระงับสิทธิ์การใช้งาน";
-    if (!confirm(`ยืนยันการ ${actionText} ของ "${user.name}" หรือไม่?`)) return;
+    const previousStatus = Boolean(user.isActive);
 
-    try {
-      setActionLoadingId(user.id);
-      const res = await fetch(`/api/users/${user.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isActive: newStatus }),
-      });
-      const json = await res.json();
-      if (json.success) {
-        fetchUsers();
-      } else {
-        alert(json.error || `เกิดข้อผิดพลาดในการ ${actionText}`);
-      }
-    } catch (err) {
-      console.error(err);
-      alert("เกิดข้อผิดพลาดในการเชื่อมต่อระบบ");
-    } finally {
-      setActionLoadingId(null);
-    }
+    executeWithUndo({
+      message: `${actionText} "${user.name}" เรียบร้อยแล้ว`,
+      description: user.email,
+      onOptimistic: () => {
+        setUsers((prev) =>
+          prev.map((u) => (u.id === user.id ? { ...u, isActive: newStatus } : u))
+        );
+      },
+      onUndo: () => {
+        setUsers((prev) =>
+          prev.map((u) => (u.id === user.id ? { ...u, isActive: previousStatus } : u))
+        );
+      },
+      onCommit: async () => {
+        setActionLoadingId(user.id);
+        try {
+          const res = await fetch(`/api/users/${user.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ isActive: newStatus }),
+          });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            throw new Error(json.error || `เกิดข้อผิดพลาดในการ ${actionText}`);
+          }
+        } finally {
+          setActionLoadingId(null);
+        }
+      },
+      errorMessage: `ไม่สามารถ ${actionText} ได้ ระบบคืนสถานะเดิมแล้ว`,
+    });
   };
 
-  const handleDeleteUser = async (user: any) => {
-    if (!confirm(`ยืนยันการลบบัญชีผู้ใช้งาน "${user.name}" (${user.email}) หรือไม่? การกระทำนี้ไม่สามารถย้อนกลับได้`)) return;
+  const handleDeleteUser = (user: any) => {
+    const snapshot = [...users];
 
-    try {
-      setActionLoadingId(user.id);
-      const res = await fetch(`/api/users/${user.id}`, { method: "DELETE" });
-      const json = await res.json();
-      if (json.success) {
-        fetchUsers();
-      } else {
-        alert(json.error || "เกิดข้อผิดพลาดในการลบผู้ใช้งาน");
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setActionLoadingId(null);
-    }
+    executeWithUndo({
+      message: `ลบบัญชีผู้ใช้งาน "${user.name}" แล้ว`,
+      description: `${user.email} — กดย้อนกลับได้ภายใน 5 วินาที`,
+      durationMs: 5000,
+      onOptimistic: () => {
+        setUsers((prev) => prev.filter((u) => u.id !== user.id));
+      },
+      onUndo: () => {
+        setUsers(snapshot);
+      },
+      onCommit: async () => {
+        setActionLoadingId(user.id);
+        try {
+          const res = await fetch(`/api/users/${user.id}`, { method: "DELETE" });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            throw new Error(json.error || "เกิดข้อผิดพลาดในการลบผู้ใช้งาน");
+          }
+        } finally {
+          setActionLoadingId(null);
+        }
+      },
+      errorMessage: "ไม่สามารถลบผู้ใช้งานได้ ระบบกู้คืนรายการกลับมาแล้ว",
+    });
   };
 
   const handleCreateUser = async () => {
-    if (!newName || !newEmail) return;
+    if (!newName.trim() || !isNewEmailValid) {
+      toast.error("กรุณากรอกชื่อ-สกุล และอีเมลให้ถูกต้อง");
+      return;
+    }
 
     try {
+      setCreatingUser(true);
       const res = await fetch("/api/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -133,15 +172,19 @@ export function UserManagementTable() {
       });
       const json = await res.json();
       if (json.success) {
+        toast.success(`เพิ่มผู้ใช้งาน "${newName}" เรียบร้อยแล้ว`);
         setIsAddModalOpen(false);
         setNewName("");
         setNewEmail("");
         fetchUsers();
       } else {
-        alert(json.error || "เกิดข้อผิดพลาดในการสร้างผู้ใช้งาน");
+        toast.error(json.error || "เกิดข้อผิดพลาดในการสร้างผู้ใช้งาน");
       }
     } catch (err) {
       console.error(err);
+      toast.error("เกิดข้อผิดพลาดในการเชื่อมต่อระบบ");
+    } finally {
+      setCreatingUser(false);
     }
   };
 
@@ -174,15 +217,24 @@ export function UserManagementTable() {
   const pendingCount = users.filter((u) => !u.isActive).length;
 
   return (
+    <PullToRefresh onRefresh={fetchUsers}>
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <UserCog className="h-6 w-6 text-emerald-600" />
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
               การจัดการผู้ใช้งานระบบและการอนุมัติสิทธิ์ (User Management & Approval)
             </h1>
+            <Badge variant="army" bumpKey={users.length} className="text-xs font-bold">
+              ทั้งหมด {users.length} บัญชี
+            </Badge>
+            {pendingCount > 0 && (
+              <Badge variant="warning" bumpKey={pendingCount} className="text-xs font-bold">
+                รออนุมัติ {pendingCount}
+              </Badge>
+            )}
           </div>
           <p className="text-xs sm:text-sm text-muted-foreground mt-1">
             พิจารณาอนุมัติบัญชีผู้ลงทะเบียนใหม่ และกำหนดระดับสิทธิ์การเข้าถึงข้อมูลกำลังพลสายสนาม กองทัพบก
@@ -295,8 +347,64 @@ export function UserManagementTable() {
         </div>
       </div>
 
-      {/* Users Table */}
-      <Card className="border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+      {/* Mobile Swipeable Card List */}
+      <div className="md:hidden space-y-2.5">
+        {loading ? (
+          <Card className="overflow-hidden"><TableSkeleton rows={4} columns={3} /></Card>
+        ) : filtered.length === 0 ? (
+          <Card className="p-8 text-center text-xs text-muted-foreground">
+            ไม่พบข้อมูลผู้ใช้งานที่ตรงกับเงื่อนไขการค้นหา
+          </Card>
+        ) : (
+          filtered.map((u) => (
+            <SwipeActionItem
+              key={`mob-${u.id}`}
+              className="border border-slate-200 shadow-xs"
+              leftActions={[
+                {
+                  id: "toggle-status",
+                  label: u.isActive ? "ระงับสิทธิ์" : "อนุมัติ",
+                  icon: <CheckCircle2 className="h-4 w-4" />,
+                  tone: u.isActive ? "warning" : "success",
+                  onClick: () => handleToggleUserStatus(u, !u.isActive),
+                },
+              ]}
+              rightActions={[
+                {
+                  id: "delete-user",
+                  label: "ลบบัญชี",
+                  icon: <Trash2 className="h-4 w-4" />,
+                  tone: "destructive",
+                  onClick: () => handleDeleteUser(u),
+                },
+              ]}
+            >
+              <div className="p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-slate-900 truncate">{u.name}</span>
+                    {getRoleBadge(u.role)}
+                  </div>
+                  <div className="flex items-center gap-1 text-[11px] font-mono text-muted-foreground">
+                    <span className="truncate">{u.email}</span>
+                    <CopyButton value={u.email} label="อีเมล" size="xs" />
+                  </div>
+                  <p className="text-[10px] text-slate-400">ปัดขวาเพื่ออนุมัติ/ระงับ • ปัดซ้ายเพื่อลบ</p>
+                </div>
+                <Switch
+                  size="sm"
+                  checked={Boolean(u.isActive)}
+                  onCheckedChange={(checked) => handleToggleUserStatus(u, checked)}
+                  aria-label={`สลับสถานะของ ${u.name}`}
+                />
+              </div>
+            </SwipeActionItem>
+          ))
+        )}
+      </div>
+
+      {/* Users Table (Desktop) */}
+      <Card className="hidden md:block border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <Table>
             <TableHeader className="bg-slate-50 dark:bg-slate-900/60">
@@ -307,14 +415,14 @@ export function UserManagementTable() {
                 <TableHead className="text-xs font-bold">ระดับสิทธิ์ (RBAC Role)</TableHead>
                 <TableHead className="text-xs font-bold">สังกัด / หน่วยงาน</TableHead>
                 <TableHead className="text-xs font-bold text-center">สถานะการใช้งาน</TableHead>
-                <TableHead className="text-xs font-bold text-center w-36">การอนุมัติ / จัดการ</TableHead>
+                <TableHead className="text-xs font-bold text-center w-44">การอนุมัติ / จัดการ</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-12 text-xs text-muted-foreground">
-                    กำลังโหลดข้อมูลผู้ใช้งาน...
+                  <TableCell colSpan={7} className="p-0">
+                    <TableSkeleton rows={5} columns={7} />
                   </TableCell>
                 </TableRow>
               ) : filtered.length === 0 ? (
@@ -331,7 +439,10 @@ export function UserManagementTable() {
                       {u.name}
                     </TableCell>
                     <TableCell className="text-xs font-mono text-muted-foreground">
-                      {u.email}
+                      <div className="inline-flex items-center gap-1">
+                        <span>{u.email}</span>
+                        <CopyButton value={u.email} label="อีเมล" size="xs" />
+                      </div>
                     </TableCell>
                     <TableCell>
                       {getRoleBadge(u.role)}
@@ -340,49 +451,39 @@ export function UserManagementTable() {
                       {u.department || "-"}
                     </TableCell>
                     <TableCell className="text-center">
-                      {u.isActive ? (
-                        <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800">
-                          อนุมัติแล้ว (ใช้งานได้)
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border-amber-300 dark:border-amber-800 font-bold animate-pulse">
-                          รออนุมัติเข้าใช้งาน
-                        </Badge>
-                      )}
+                      <div className="inline-flex items-center gap-2">
+                        <Switch
+                          size="sm"
+                          checked={Boolean(u.isActive)}
+                          onCheckedChange={(checked) => handleToggleUserStatus(u, checked)}
+                          aria-label={`สลับสถานะของ ${u.name}`}
+                        />
+                        {u.isActive ? (
+                          <Badge variant="success" bumpKey={`${u.id}-active`} className="text-[10px]">
+                            อนุมัติแล้ว
+                          </Badge>
+                        ) : (
+                          <Badge variant="warning" bumpKey={`${u.id}-pending`} className="text-[10px] font-bold">
+                            รออนุมัติ
+                          </Badge>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell className="text-center">
                       <div className="flex items-center justify-center gap-1.5">
-                        {!u.isActive ? (
-                          <Button
-                            size="sm"
-                            onClick={() => handleToggleUserStatus(u, true)}
-                            disabled={actionLoadingId === u.id}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] h-7 px-2.5 font-bold shadow-xs gap-1"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            อนุมัติ
-                          </Button>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleToggleUserStatus(u, false)}
-                            disabled={actionLoadingId === u.id}
-                            className="text-[11px] h-7 px-2 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                          >
-                            ระงับ
-                          </Button>
-                        )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => handleDeleteUser(u)}
-                          disabled={actionLoadingId === u.id}
-                          className="h-7 w-7 p-0 text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
-                          title="ลบผู้ใช้งาน"
+                        <HoldToConfirmButton
+                          onConfirm={() => handleDeleteUser(u)}
+                          holdDurationMs={1000}
+                          holdingLabel="กดค้าง..."
+                          confirmedLabel="ลบแล้ว"
+                          variant="outline-destructive"
+                          size="xs"
+                          loading={actionLoadingId === u.id}
+                          title="กดค้างเพื่อลบบัญชีผู้ใช้งาน"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                          <Trash2 className="h-3 w-3" />
+                          <span>กดค้างลบ</span>
+                        </HoldToConfirmButton>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -407,26 +508,43 @@ export function UserManagementTable() {
           </DialogHeader>
 
           <div className="space-y-3 py-2 text-xs">
-            <div className="space-y-1">
-              <Label className="text-xs">ชื่อ - สกุล</Label>
+            <ValidatedField
+              label="ชื่อ - สกุล"
+              required
+              state={newName.trim().length >= 3 ? "valid" : "idle"}
+              successMessage="ครบถ้วน"
+            >
               <Input
                 placeholder="เช่น พันตรี วราดร พิทักษ์ไทย"
                 value={newName}
+                validationState={newName.trim().length >= 3 ? "valid" : "idle"}
                 onChange={(e) => setNewName(e.target.value)}
                 className="text-xs"
               />
-            </div>
+            </ValidatedField>
 
-            <div className="space-y-1">
-              <Label className="text-xs">อีเมลราชการ (@mod.go.th)</Label>
+            <ValidatedField
+              label="อีเมลราชการ (@mod.go.th)"
+              required
+              state={
+                !newEmail
+                  ? "idle"
+                  : isNewEmailValid
+                  ? "valid"
+                  : "error"
+              }
+              error={newEmail && !isNewEmailValid ? "รูปแบบอีเมลไม่ถูกต้อง" : null}
+              successMessage="รูปแบบถูกต้อง"
+            >
               <Input
                 type="email"
                 placeholder="officer@mod.go.th"
                 value={newEmail}
+                validationState={!newEmail ? "idle" : isNewEmailValid ? "valid" : "error"}
                 onChange={(e) => setNewEmail(e.target.value)}
                 className="text-xs font-mono"
               />
-            </div>
+            </ValidatedField>
 
             <div className="space-y-1">
               <Label className="text-xs font-bold">ระดับสิทธิ์ (RBAC Role)</Label>
@@ -454,14 +572,22 @@ export function UserManagementTable() {
               />
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <Label className="text-xs">รหัสผ่านเริ่มต้น (Default Password)</Label>
               <Input
                 type="password"
                 value={newPassword}
+                validationState={
+                  !newPassword
+                    ? "idle"
+                    : evaluatePasswordStrength(newPassword).isValid
+                    ? "valid"
+                    : "warning"
+                }
                 onChange={(e) => setNewPassword(e.target.value)}
                 className="text-xs font-mono"
               />
+              <PasswordStrengthMeter password={newPassword} compact />
             </div>
           </div>
 
@@ -469,12 +595,19 @@ export function UserManagementTable() {
             <Button variant="outline" size="sm" onClick={() => setIsAddModalOpen(false)} className="text-xs">
               ยกเลิก
             </Button>
-            <Button size="sm" onClick={handleCreateUser} className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs">
+            <Button
+              size="sm"
+              loading={creatingUser}
+              loadingText="กำลังบันทึก..."
+              onClick={handleCreateUser}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs"
+            >
               บันทึกผู้ใช้งาน
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
+    </PullToRefresh>
   );
 }

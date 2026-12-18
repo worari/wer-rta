@@ -261,19 +261,19 @@ export default function LandingPage() {
               />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-bold text-base tracking-tight text-white">
-                  ระบบ WeR-RTA
+                  WeR-RTA
                 </span>
-                <span className="text-xs font-semibold text-blue-100 hidden md:inline">
-                  : บริหารจัดการสิทธิและสวัสดิการกำลังพล
+                <span className="text-xs font-semibold text-blue-100 hidden xl:inline">
+                  Welfare and Rights Royal Thai Army
                 </span>
                 <Badge variant="army" className="text-[10px] font-semibold py-0 px-1.5 bg-white/15 border-white/30 text-blue-100">
-                  ศปก.ทบ. • กพ.ทบ.
+                  ฝกพ.ศปก.ทบ. • กสพ.สปบ.กพ.ทบ.
                 </Badge>
               </div>
-              <p className="text-xs text-blue-100/80 hidden sm:block">
-                ศูนย์ปฏิบัติการกองทัพบก • กรมกำลังพลทหารบก (Welfare and Rights Royal Thai Army)
+              <p className="text-[11px] text-blue-100/90 hidden sm:block leading-tight">
+                ส่วนกำลังพล ฝ่ายกำลังพล ศูนย์ปฏิบัติการกองทัพบก (ฝกพ.ศปก.ทบ.) และ กองสิทธิกำลังพล กรมกำลังพลทหารบก (กสพ.สปบ.กพ.ทบ.)
               </p>
             </div>
           </div>
@@ -299,7 +299,7 @@ export default function LandingPage() {
                 <Link href="/login?callbackUrl=/dashboard">
                   <Button size="sm" className="bg-white hover:bg-blue-50 text-[#0f4c5c] text-xs sm:text-sm font-semibold gap-1.5 shadow-sm border-0">
                     <Lock className="h-3.5 w-3.5 text-[#1e3a8a]" />
-                    <span className="hidden sm:inline">เข้าสู่ระบบกำลังพล (ศปก.ทบ.)</span>
+                    <span className="hidden sm:inline">เข้าสู่ระบบกำลังพล (WeR-RTA)</span>
                     <span className="sm:hidden">เข้าสู่ระบบ</span>
                   </Button>
                 </Link>
@@ -314,13 +314,13 @@ export default function LandingPage() {
         <section className="py-12 sm:py-14 px-4 sm:px-6 max-w-5xl mx-auto text-center space-y-5">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 border border-[#0f4c5c]/20 text-[#0f4c5c] text-xs font-semibold shadow-xs">
             <Award className="h-4 w-4 text-amber-500" />
-            ระบบ WeR-RTA : Welfare and Rights Royal Thai Army
+            WeR-RTA : Welfare and Rights Royal Thai Army
           </div>
 
-          <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-slate-900 leading-snug">
-            ระบบสารสนเทศเพื่อการบริหารจัดการสิทธิและสวัสดิการกำลังพล <br className="hidden sm:inline" />
+          <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-slate-900 leading-snug">
+            ส่วนกำลังพล ฝ่ายกำลังพล ศูนย์ปฏิบัติการกองทัพบก (ฝกพ.ศปก.ทบ.) <br className="hidden sm:inline" />
             <span className="bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] bg-clip-text text-transparent">
-              กองทัพบก (ศปก.ทบ. • กพ.ทบ.)
+              และ กองสิทธิกำลังพล กรมกำลังพลทหารบก (กสพ.สปบ.กพ.ทบ.)
             </span>
           </h1>
 
@@ -865,9 +865,9 @@ export default function LandingPage() {
               <Shield className="h-6 w-6 text-[#0f4c5c]" />
             </div>
             <div>
-              <p className="font-bold text-white text-sm">กองทัพบก (Royal Thai Army)</p>
-              <p className="text-blue-100/85 text-xs">
-                กรมกำลังพลทหารบก (กพ.ทบ.) • กองสิทธิกำลังพล สำนักปกครองและบริการกำลังพล
+              <p className="font-bold text-white text-sm">WeR-RTA : Welfare and Rights Royal Thai Army</p>
+              <p className="text-blue-100/90 text-xs">
+                ส่วนกำลังพล ฝ่ายกำลังพล ศูนย์ปฏิบัติการกองทัพบก (ฝกพ.ศปก.ทบ.) และ กองสิทธิกำลังพล กรมกำลังพลทหารบก (กสพ.สปบ.กพ.ทบ.)
               </p>
             </div>
           </div>

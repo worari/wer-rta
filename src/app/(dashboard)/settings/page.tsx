@@ -7,6 +7,9 @@ import { Input } from "../../../presentation/components/ui/input";
 import { Label } from "../../../presentation/components/ui/label";
 import { Badge } from "../../../presentation/components/ui/badge";
 import { Switch } from "../../../presentation/components/ui/switch";
+import { QuantityStepper } from "../../../presentation/components/ui/quantity-stepper";
+import { HoldToConfirmButton } from "../../../presentation/components/ui/hold-to-confirm";
+import { toast } from "sonner";
 import {
   Settings,
   Shield,
@@ -230,20 +233,22 @@ export default function SettingsPage() {
     setTimeout(() => {
       setIsSaving(false);
       setStatusMsg("บันทึกเกณฑ์ประมาณการสิทธิกำลังพล กองทัพบก เรียบร้อยแล้ว");
+      toast.success("บันทึกเกณฑ์ประมาณการสิทธิกำลังพล กองทัพบก เรียบร้อยแล้ว");
       setTimeout(() => setStatusMsg(null), 4000);
-    }, 600);
+    }, 550);
   };
 
   const handleResetDemoData = async () => {
-    if (!confirm("ต้องการรีเซ็ตข้อมูลตัวอย่างกำลังพล กองทัพบก กลับเป็นค่าเริ่มต้นหรือไม่?")) return;
     try {
       const res = await fetch("/api/seed", { method: "POST" });
       if (res.ok) {
-        alert("รีเซ็ตข้อมูลตัวอย่างกำลังพล ทบ. สำเร็จแล้ว!");
-        window.location.reload();
+        toast.success("รีเซ็ตข้อมูลตัวอย่างกำลังพล ทบ. สำเร็จแล้ว! กำลังโหลดหน้าใหม่...");
+        setTimeout(() => window.location.reload(), 900);
+      } else {
+        toast.error("ไม่สามารถรีเซ็ตข้อมูลได้");
       }
     } catch {
-      alert("เกิดข้อผิดพลาดในการรีเซ็ต");
+      toast.error("เกิดข้อผิดพลาดในการรีเซ็ตข้อมูล");
     }
   };
 
@@ -295,12 +300,15 @@ export default function SettingsPage() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="multiplier">ตัวคูณชดเชยตาม พ.ร.บ. สงเคราะห์ผู้ประสบภัย (เท่าของเงินเดือน)</Label>
-              <Input
+              <QuantityStepper
                 id="multiplier"
-                type="number"
                 value={disasterMultiplier}
-                onChange={(e) => setDisasterMultiplier(Number(e.target.value))}
-                className="font-bold text-emerald-600 dark:text-emerald-400 font-mono"
+                onChange={setDisasterMultiplier}
+                min={1}
+                max={100}
+                step={1}
+                unit="เท่า"
+                aria-label="ตัวคูณชดเชย"
               />
             </div>
             <div className="space-y-1.5">
@@ -328,11 +336,12 @@ export default function SettingsPage() {
         <CardFooter className="flex justify-end border-t border-slate-100 dark:border-slate-800 pt-4">
           <Button
             onClick={handleSaveParameters}
-            disabled={isSaving}
+            loading={isSaving}
+            loadingText="กำลังบันทึก..."
             className="bg-emerald-800 hover:bg-emerald-900 text-white font-semibold text-xs gap-1.5"
           >
             <Save className="h-4 w-4 text-amber-400" />
-            {isSaving ? "กำลังบันทึก..." : "บันทึกเกณฑ์สิทธิ กองทัพบก"}
+            บันทึกเกณฑ์สิทธิ กองทัพบก
           </Button>
         </CardFooter>
       </Card>
@@ -700,16 +709,20 @@ export default function SettingsPage() {
             การคลิกปุ่มรีเซ็ตจะทำการโหลดข้อมูลกำลังพลตัวอย่างสังกัดกองทัพบก (พล.ร.9, พล.ร.2 รอ., พล.ร.15, กรม ทพ.45) ข้อมูลทายาท และสูตรสิทธิประโยชน์ 4 หมวดของ ทบ.
           </p>
         </CardContent>
-        <CardFooter className="border-t border-rose-200/50 dark:border-rose-900/30 pt-4">
-          <Button
-            variant="destructive"
+        <CardFooter className="border-t border-rose-200/50 dark:border-rose-900/30 pt-4 flex items-center justify-between gap-3 flex-wrap">
+          <span className="text-[11px] text-rose-700/80">
+            เพื่อความปลอดภัย กดปุ่มค้างไว้ 1.5 วินาทีเพื่อยืนยันการรีเซ็ตข้อมูล
+          </span>
+          <HoldToConfirmButton
+            onConfirm={handleResetDemoData}
+            holdDurationMs={1500}
+            holdingLabel="กดค้างไว้เพื่อยืนยันรีเซ็ต..."
+            confirmedLabel="กำลังรีเซ็ตข้อมูล..."
             size="sm"
-            onClick={handleResetDemoData}
-            className="text-xs gap-1.5"
           >
-            <RotateCcw className="h-4 w-4" />
-            รีเซ็ตข้อมูลตัวอย่างกำลังพล ทบ. (Reset RTA Data)
-          </Button>
+            <RotateCcw className="h-3.5 w-3.5" />
+            กดค้างเพื่อรีเซ็ตข้อมูลตัวอย่าง ทบ.
+          </HoldToConfirmButton>
         </CardFooter>
       </Card>
     </div>

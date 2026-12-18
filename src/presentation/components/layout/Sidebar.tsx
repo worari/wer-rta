@@ -299,10 +299,10 @@ export function Sidebar({ className, onNavigate, collapsed = false, onToggleColl
         <div className="rounded-lg border border-blue-200/80 bg-blue-50/70 p-2.5 space-y-1 mt-2 shadow-xs">
           <div className="flex items-center gap-1.5 text-[#1e3a8a] text-xs font-bold">
             <ShieldCheck className="h-4 w-4 text-[#1d4ed8] shrink-0" />
-            <span>ระบบ WeR-RTA • ศปก.ทบ.</span>
+            <span>WeR-RTA • ฝกพ.ศปก.ทบ. / กสพ.สปบ.กพ.ทบ.</span>
           </div>
           <p className="text-[10px] text-slate-600 leading-tight">
-            บริหารจัดการสิทธิและสวัสดิการกำลังพลสายสนาม จชต. กองกำลังป้องกันชายแดน และพื้นที่เสี่ยงภัย
+            Welfare and Rights Royal Thai Army • ส่วนกำลังพล ฝกพ.ศปก.ทบ. และ กองสิทธิกำลังพล กสพ.สปบ.กพ.ทบ.
           </p>
         </div>
       )}

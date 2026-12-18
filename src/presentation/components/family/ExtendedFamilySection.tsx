@@ -27,6 +27,7 @@ import {
   ExtendedFamilyMember,
   FamilyMemberRelation,
   HousePhotoItem,
+  MAX_HOUSE_PHOTOS,
   EDUCATION_OPTIONS,
   HOUSING_STATUS_LABELS,
   RELATION_LABELS,
@@ -356,9 +357,9 @@ export function ExtendedFamilySection({
     if (files.length === 0) return;
     setPhotoError("");
 
-    const remainingSlots = 3 - housePhotos.length;
+    const remainingSlots = MAX_HOUSE_PHOTOS - housePhotos.length;
     if (remainingSlots <= 0) {
-      setPhotoError("แนบภาพถ่ายสภาพบ้านพักได้สูงสุด 3 รูปเท่านั้น (กรุณาลบรูปเดิมก่อนหากต้องการเปลี่ยน)");
+      setPhotoError(`แนบภาพถ่ายสภาพบ้านพักได้สูงสุด ${MAX_HOUSE_PHOTOS} รูปเท่านั้น (กรุณาลบรูปเดิมก่อนหากต้องการเปลี่ยน)`);
       e.target.value = "";
       return;
     }
@@ -368,6 +369,7 @@ export function ExtendedFamilySection({
       "ภาพถ่ายด้านหน้าบ้านพัก",
       "ภาพถ่ายภายในบ้านพัก",
       "สภาพแวดล้อมรอบบ้านพัก",
+      "ภาพถ่ายบริเวณเพิ่มเติม / จุดที่ต้องการซ่อมแซม",
     ];
 
     try {
@@ -391,7 +393,7 @@ export function ExtendedFamilySection({
       if (newPhotos.length > 0) {
         onChange({
           ...value,
-          housePhotos: [...housePhotos, ...newPhotos].slice(0, 3),
+          housePhotos: [...housePhotos, ...newPhotos].slice(0, MAX_HOUSE_PHOTOS),
         });
       }
     } catch (err: any) {
@@ -581,23 +583,23 @@ export function ExtendedFamilySection({
         )}
       </div>
 
-      {/* ── Section 5: Housing Condition & 2-3 House Photos ── */}
+      {/* ── Section 5: Housing Condition & up to 4 House Photos ── */}
       <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Home className="h-4 w-4 text-amber-600 dark:text-amber-400" />
             <div>
               <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                5. สภาพบ้านพักอาศัย &amp; ภาพถ่ายสภาพบ้านพัก (แนบได้ 2–3 รูป)
+                5. สภาพบ้านพักอาศัย &amp; ภาพถ่ายสภาพบ้านพัก (แนบได้ {MAX_HOUSE_PHOTOS} รูป)
               </h4>
               <p className="text-[11px] text-muted-foreground">
                 ใช้ประกอบการพิจารณาให้การสงเคราะห์ ปรับปรุงซ่อมแซมที่อยู่อาศัย และเยี่ยมเยียนครอบครัวกำลังพล
               </p>
             </div>
           </div>
-          <Badge variant="outline" className="text-[10px] border-amber-400 text-amber-800 dark:text-amber-300">
+          <Badge variant="outline" bumpKey={housePhotos.length} className="text-[10px] border-amber-400 text-amber-800 dark:text-amber-300">
             <Camera className="h-3 w-3 mr-1" />
-            แนบแล้ว {housePhotos.length} / 3 รูป
+            แนบแล้ว {housePhotos.length} / {MAX_HOUSE_PHOTOS} รูป
           </Badge>
         </div>
 
@@ -635,8 +637,8 @@ export function ExtendedFamilySection({
         {/* Upload Button */}
         <div className="flex flex-wrap items-center gap-2">
           <label
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-              housePhotos.length >= 3 || uploadingPhoto
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors press-feedback ${
+              housePhotos.length >= MAX_HOUSE_PHOTOS || uploadingPhoto
                 ? "bg-slate-200 text-slate-500 cursor-not-allowed dark:bg-slate-800"
                 : "bg-amber-600 hover:bg-amber-700 text-white shadow-sm"
             }`}
@@ -645,21 +647,21 @@ export function ExtendedFamilySection({
             <span>
               {uploadingPhoto
                 ? "กำลังย่อและอัปโหลดรูปภาพ..."
-                : housePhotos.length >= 3
-                ? "ครบ 3 รูปแล้ว"
-                : `อัปโหลดภาพถ่ายสภาพบ้านพัก (เหลืออีก ${3 - housePhotos.length} รูป)`}
+                : housePhotos.length >= MAX_HOUSE_PHOTOS
+                ? `ครบ ${MAX_HOUSE_PHOTOS} รูปแล้ว`
+                : `อัปโหลดภาพถ่ายสภาพบ้านพัก (เหลืออีก ${MAX_HOUSE_PHOTOS - housePhotos.length} รูป)`}
             </span>
             <input
               type="file"
               accept="image/*"
               multiple
-              disabled={housePhotos.length >= 3 || uploadingPhoto}
+              disabled={housePhotos.length >= MAX_HOUSE_PHOTOS || uploadingPhoto}
               onChange={handlePhotoUpload}
               className="hidden"
             />
           </label>
           <span className="text-[10px] text-muted-foreground">
-            รองรับ .JPG / .PNG / .WEBP (แนะนำ 2–3 รูป: ด้านหน้าบ้าน, ภายในบ้าน, สภาพแวดล้อม)
+            รองรับ .JPG / .PNG / .WEBP (แนบได้สูงสุด {MAX_HOUSE_PHOTOS} รูป: ด้านหน้าบ้าน, ภายในบ้าน, สภาพแวดล้อม, บริเวณเพิ่มเติม)
           </span>
         </div>
 
@@ -669,7 +671,7 @@ export function ExtendedFamilySection({
 
         {/* Photo Gallery Preview Grid */}
         {housePhotos.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {housePhotos.map((photo, idx) => (
               <div
                 key={photo.id}
@@ -726,7 +728,7 @@ export function ExtendedFamilySection({
         ) : (
           <div className="flex flex-col items-center justify-center py-5 text-xs text-muted-foreground bg-white/60 dark:bg-slate-900/40 rounded-lg border border-dashed border-amber-300 dark:border-amber-800/60">
             <ImageIcon className="h-6 w-6 text-amber-400 mb-1" />
-            <span>ยังไม่มีภาพถ่ายสภาพบ้านพัก — คลิกปุ่มอัปโหลดด้านบนเพื่อแนบ 2–3 รูป</span>
+            <span>ยังไม่มีภาพถ่ายสภาพบ้านพัก — คลิกปุ่มอัปโหลดด้านบนเพื่อแนบได้สูงสุด {MAX_HOUSE_PHOTOS} รูป</span>
           </div>
         )}
       </div>

@@ -9,6 +9,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/presentation/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/presentation/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/presentation/components/ui/table";
+import { TableSkeleton } from "@/presentation/components/ui/skeleton";
+import { CopyButton } from "@/presentation/components/ui/copy-button";
+import { HoldToConfirmButton } from "@/presentation/components/ui/hold-to-confirm";
+import { PullToRefresh } from "@/presentation/components/ui/pull-to-refresh";
+import { executeWithUndo } from "@/presentation/lib/undo-toast";
 import {
   Dialog,
   DialogContent,
@@ -684,23 +689,31 @@ export function LossIncidentReportTable() {
     });
   };
 
-  // Delete a report
-  const deleteReport = async (id: string) => {
-    if (!confirm("ยืนยันการลบรายงานการสูญเสียรายการนี้ใช่หรือไม่? การกระทำนี้ไม่สามารถย้อนกลับได้")) return;
+  // Delete a report with optimistic Undo toast
+  const deleteReport = (id: string) => {
+    const snapshot = [...reports];
 
-    try {
-      const res = await fetch(`/api/loss-reports/${id}`, { method: "DELETE" });
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setMessage({ type: "success", text: "ลบรายงานการสูญเสียสำเร็จ" });
+    executeWithUndo({
+      message: "ลบรายงานการสูญเสียเรียบร้อยแล้ว",
+      description: "กดปุ่มย้อนกลับได้ภายใน 5 วินาที",
+      durationMs: 5000,
+      onOptimistic: () => {
+        setReports((prev) => prev.filter((r) => r.id !== id));
         if (editingId === id) resetForm();
-        await fetchReports();
-      } else {
-        setMessage({ type: "error", text: json.error || "ลบรายงานการสูญเสียไม่สำเร็จ" });
-      }
-    } catch {
-      setMessage({ type: "error", text: "ลบรายงานการสูญเสียไม่สำเร็จ" });
-    }
+      },
+      onUndo: () => {
+        setReports(snapshot);
+      },
+      onCommit: async () => {
+        const res = await fetch(`/api/loss-reports/${id}`, { method: "DELETE" });
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(json.error || "ลบรายงานการสูญเสียไม่สำเร็จ");
+        }
+        setMessage({ type: "success", text: "ลบรายงานการสูญเสียสำเร็จ" });
+      },
+      errorMessage: "ไม่สามารถลบรายงานการสูญเสียได้ ระบบคืนรายการเดิมแล้ว",
+    });
   };
 
   // Download official documents
@@ -779,6 +792,7 @@ export function LossIncidentReportTable() {
   const formInjuredCount = formCasualties.filter((c) => c.lossType === "INJURED").length;
 
   return (
+    <PullToRefresh onRefresh={fetchReports}>
     <div className="space-y-6">
       {/* 1. Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4">
@@ -2125,8 +2139,8 @@ export function LossIncidentReportTable() {
               <TableBody>
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8 text-xs text-muted-foreground">
-                      กำลังโหลดข้อมูลรายงานการสูญเสีย...
+                    <TableCell colSpan={6} className="p-0">
+                      <TableSkeleton rows={5} columns={6} />
                     </TableCell>
                   </TableRow>
                 ) : filteredReports.length === 0 ? (
@@ -2165,8 +2179,11 @@ export function LossIncidentReportTable() {
                         {/* MGRS & Location */}
                         <TableCell className="text-xs">
                           <div className="font-mono font-bold text-rose-700 dark:text-rose-400 flex items-center gap-1">
-                            <MapPin className="h-3 w-3" />
-                            {row.mgrsCoordinate}
+                            <MapPin className="h-3 w-3 shrink-0" />
+                            <span>{row.mgrsCoordinate}</span>
+                            {row.mgrsCoordinate && row.mgrsCoordinate !== "รอระบุพิกัด" && (
+                              <CopyButton value={row.mgrsCoordinate} label="พิกัด MGRS" size="xs" />
+                            )}
                           </div>
                           <div className="text-muted-foreground text-[11px] mt-0.5 line-clamp-1" title={loc}>
                             {loc || "-"}
@@ -2367,15 +2384,19 @@ export function LossIncidentReportTable() {
                                 <Edit2 className="h-3 w-3 mr-1 text-slate-500" />
                                 แก้ไข
                               </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-6 text-xs px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                                onClick={() => deleteReport(row.id)}
+                              <HoldToConfirmButton
+                                onConfirm={() => deleteReport(row.id)}
+                                holdDurationMs={1000}
+                                holdingLabel="กดค้าง..."
+                                confirmedLabel="ลบแล้ว"
+                                variant="outline-destructive"
+                                size="xs"
+                                className="h-6 px-2 text-[11px]"
+                                title="กดค้างเพื่อลบรายงานการสูญเสีย"
                               >
-                                <Trash2 className="h-3 w-3 mr-1 text-rose-500" />
-                                ลบ
-                              </Button>
+                                <Trash2 className="h-3 w-3" />
+                                กดค้างลบ
+                              </HoldToConfirmButton>
                             </div>
                           </div>
                         </TableCell>
@@ -3158,5 +3179,6 @@ export function LossIncidentReportTable() {
         </DialogContent>
       </Dialog>
     </div>
+    </PullToRefresh>
   );
 }

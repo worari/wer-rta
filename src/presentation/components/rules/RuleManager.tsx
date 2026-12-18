@@ -17,6 +17,13 @@ import { Badge } from "@/presentation/components/ui/badge";
 import { Input } from "@/presentation/components/ui/input";
 import { Label } from "@/presentation/components/ui/label";
 import { Switch } from "@/presentation/components/ui/switch";
+import { TableSkeleton } from "@/presentation/components/ui/skeleton";
+import { CopyButton } from "@/presentation/components/ui/copy-button";
+import { HoldToConfirmButton } from "@/presentation/components/ui/hold-to-confirm";
+import { PullToRefresh } from "@/presentation/components/ui/pull-to-refresh";
+import { SwipeActionItem } from "@/presentation/components/ui/swipe-action-item";
+import { executeWithUndo } from "@/presentation/lib/undo-toast";
+import { toast } from "sonner";
 import {
   Table,
   TableHeader,
@@ -605,17 +612,59 @@ export function RuleManager() {
     }
   };
 
-  const handleDeleteRule = async (ruleId: string, ruleName: string) => {
-    if (!confirm(`ยืนยันการลบกฎเกณฑ์สิทธิประโยชน์ "${ruleName}" ออกจากระบบ?`)) return;
-    try {
-      const res = await fetch(`/api/rules/${ruleId}`, { method: "DELETE" });
-      const json = await res.json();
-      if (json.success) {
-        fetchRules();
-      }
-    } catch (err) {
-      console.error(err);
-    }
+  const handleToggleRuleActive = (rule: BenefitRuleDefinition, nextActive: boolean) => {
+    const prevActive = rule.isActive;
+
+    executeWithUndo({
+      message: `${nextActive ? "เปิดใช้งาน" : "ปิดใช้งาน"}กฎเกณฑ์ "${rule.ruleName}"`,
+      description: rule.ruleCode,
+      onOptimistic: () => {
+        setRules((prev) =>
+          prev.map((r) => (r.id === rule.id ? { ...r, isActive: nextActive } : r))
+        );
+      },
+      onUndo: () => {
+        setRules((prev) =>
+          prev.map((r) => (r.id === rule.id ? { ...r, isActive: prevActive } : r))
+        );
+      },
+      onCommit: async () => {
+        const res = await fetch(`/api/rules/${rule.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ isActive: nextActive }),
+        });
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(json.error || "ไม่สามารถปรับสถานะกฎเกณฑ์ได้");
+        }
+      },
+      errorMessage: "ไม่สามารถอัปเดตสถานะกฎเกณฑ์ได้ ระบบคืนค่าเดิมแล้ว",
+    });
+  };
+
+  const handleDeleteRule = (ruleId: string, ruleName: string) => {
+    const snapshot = [...rules];
+
+    executeWithUndo({
+      message: `ลบกฎเกณฑ์ "${ruleName}" เรียบร้อยแล้ว`,
+      description: "กดปุ่มย้อนกลับได้ภายใน 5 วินาที",
+      durationMs: 5000,
+      onOptimistic: () => {
+        setRules((prev) => prev.filter((r) => r.id !== ruleId));
+      },
+      onUndo: () => {
+        setRules(snapshot);
+      },
+      onCommit: async () => {
+        const res = await fetch(`/api/rules/${ruleId}`, { method: "DELETE" });
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(json.error || "ไม่สามารถลบกฎเกณฑ์ได้");
+        }
+      },
+      errorMessage: "ไม่สามารถลบกฎเกณฑ์ได้ ระบบกู้คืนข้อมูลกลับมาแล้ว",
+    });
   };
 
   const runSimulation = async () => {
@@ -769,6 +818,7 @@ export function RuleManager() {
   });
 
   return (
+    <PullToRefresh onRefresh={refreshRuleCatalog}>
     <div className="space-y-6">
       {/* Header Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
@@ -798,11 +848,12 @@ export function RuleManager() {
             size="sm"
             variant="outline"
             onClick={runSimulation}
-            disabled={simulating}
+            loading={simulating}
+            loadingText="กำลังจำลอง..."
             className="text-xs gap-1.5 shadow-sm border-slate-300 dark:border-slate-700"
           >
             <Play className="h-4 w-4 text-amber-500" />
-            {simulating ? "กำลังจำลอง..." : "ทดสอบ Sandbox (5 มิติ)"}
+            ทดสอบ Sandbox (5 มิติ)
           </Button>
 
           <Button
@@ -996,13 +1047,18 @@ export function RuleManager() {
       <Card className="border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
         <CardHeader className="py-3 px-4 bg-slate-50/50 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <CardTitle className="text-sm font-bold">
-                รายการสูตรและกฎเกณฑ์สิทธิประโยชน์
-              </CardTitle>
-              <CardDescription className="text-xs">
-                แสดงผล {filteredRules.length} กฎเกณฑ์ที่ตรงตามเงื่อนไข
-              </CardDescription>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div>
+                <CardTitle className="text-sm font-bold flex items-center gap-2">
+                  <span>รายการสูตรและกฎเกณฑ์สิทธิประโยชน์</span>
+                  <Badge variant="army" bumpKey={filteredRules.length} className="text-[11px]">
+                    {filteredRules.length} กฎเกณฑ์
+                  </Badge>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  เปิด/ปิดสถานะได้ทันที (Optimistic UI) หรือกดค้างเพื่อลบพร้อมย้อนกลับได้
+                </CardDescription>
+              </div>
             </div>
 
             {/* Search Box: ค้นหาสิทธิและสวัสดิการ */}
@@ -1043,8 +1099,8 @@ export function RuleManager() {
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-8 text-xs text-muted-foreground">
-                    กำลังโหลดข้อมูลกฎเกณฑ์...
+                  <TableCell colSpan={7} className="p-0">
+                    <TableSkeleton rows={6} columns={7} />
                   </TableCell>
                 </TableRow>
               ) : filteredRules.length === 0 ? (
@@ -1060,11 +1116,14 @@ export function RuleManager() {
                   return (
                     <TableRow
                       key={rule.id}
-                      className={`hover:bg-slate-50/60 dark:hover:bg-slate-900/30 ${isInsurance ? "bg-amber-500/5 dark:bg-amber-950/20" : isPM ? "bg-blue-500/5 dark:bg-blue-950/20" : ""
+                      className={`hover:bg-slate-50/60 dark:hover:bg-slate-900/30 transition-opacity ${!rule.isActive ? "opacity-65" : ""} ${isInsurance ? "bg-amber-500/5 dark:bg-amber-950/20" : isPM ? "bg-blue-500/5 dark:bg-blue-950/20" : ""
                         }`}
                     >
                       <TableCell className="font-mono text-xs font-bold text-emerald-800 dark:text-amber-400">
-                        {rule.ruleCode}
+                        <div className="inline-flex items-center gap-1">
+                          <span>{rule.ruleCode}</span>
+                          <CopyButton value={rule.ruleCode} label="รหัสกฎเกณฑ์" size="xs" />
+                        </div>
                       </TableCell>
                       <TableCell>
                         <div className="space-y-0.5">
@@ -1129,32 +1188,44 @@ export function RuleManager() {
                         </div>
                       </TableCell>
                       <TableCell className="text-center">
-                        <Badge
-                          variant={rule.isActive ? "success" : "secondary"}
-                          className="text-[10px]"
-                        >
-                          {rule.isActive ? "เปิดใช้งาน" : "ปิดใช้งาน"}
-                        </Badge>
+                        <div className="inline-flex items-center gap-2">
+                          <Switch
+                            size="sm"
+                            checked={rule.isActive}
+                            onCheckedChange={(checked) => handleToggleRuleActive(rule, checked)}
+                            aria-label={`เปิดหรือปิด ${rule.ruleName}`}
+                          />
+                          <Badge
+                            variant={rule.isActive ? "success" : "secondary"}
+                            bumpKey={`${rule.id}-${rule.isActive}`}
+                            className="text-[10px]"
+                          >
+                            {rule.isActive ? "เปิด" : "ปิด"}
+                          </Badge>
+                        </div>
                       </TableCell>
                       <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1">
+                        <div className="flex items-center justify-end gap-1.5">
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => openEditor(rule)}
-                            className="text-xs h-8 gap-1"
+                            className="text-xs h-7 px-2.5 gap-1"
                           >
                             <Edit className="h-3.5 w-3.5" />
                             แก้ไข
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleDeleteRule(rule.id, rule.ruleName)}
-                            className="text-xs h-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 p-2"
+                          <HoldToConfirmButton
+                            onConfirm={() => handleDeleteRule(rule.id, rule.ruleName)}
+                            holdDurationMs={1000}
+                            holdingLabel="กดค้าง..."
+                            confirmedLabel="ลบแล้ว"
+                            variant="outline-destructive"
+                            size="xs"
+                            title="กดค้างเพื่อลบกฎเกณฑ์นี้"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          </HoldToConfirmButton>
                         </div>
                       </TableCell>
                     </TableRow>
@@ -1165,6 +1236,57 @@ export function RuleManager() {
           </Table>
         </div>
       </Card>
+
+      {/* Mobile Swipeable Rule List */}
+      <div className="md:hidden space-y-2">
+        {!loading && filteredRules.map((rule) => (
+          <SwipeActionItem
+            key={`mob-rule-${rule.id}`}
+            className="border border-slate-200 shadow-xs"
+            leftActions={[
+              {
+                id: "toggle",
+                label: rule.isActive ? "ปิดใช้งาน" : "เปิดใช้งาน",
+                icon: <CheckCircle2 className="h-4 w-4" />,
+                tone: rule.isActive ? "warning" : "success",
+                onClick: () => handleToggleRuleActive(rule, !rule.isActive),
+              },
+            ]}
+            rightActions={[
+              {
+                id: "edit",
+                label: "แก้ไข",
+                icon: <Edit className="h-4 w-4" />,
+                tone: "primary",
+                onClick: () => openEditor(rule),
+              },
+              {
+                id: "delete",
+                label: "ลบ",
+                icon: <Trash2 className="h-4 w-4" />,
+                tone: "destructive",
+                onClick: () => handleDeleteRule(rule.id, rule.ruleName),
+              },
+            ]}
+          >
+            <div className="p-3 flex items-center justify-between gap-2">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[11px] font-bold text-[#0f4c5c]">{rule.ruleCode}</span>
+                  <CopyButton value={rule.ruleCode} label="รหัสกฎเกณฑ์" size="xs" />
+                </div>
+                <p className="text-xs font-bold text-slate-900 truncate">{rule.ruleName}</p>
+                <p className="text-[10px] text-slate-400">ปัดขวาเพื่อเปิด/ปิด • ปัดซ้ายเพื่อแก้ไข/ลบ</p>
+              </div>
+              <Switch
+                size="sm"
+                checked={rule.isActive}
+                onCheckedChange={(checked) => handleToggleRuleActive(rule, checked)}
+              />
+            </div>
+          </SwipeActionItem>
+        ))}
+      </div>
 
       {/* CREATE NEW RULE MODAL */}
       <Dialog open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>
@@ -1835,5 +1957,6 @@ export function RuleManager() {
         </DialogContent>
       </Dialog>
     </div>
+    </PullToRefresh>
   );
 }

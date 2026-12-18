@@ -9,6 +9,9 @@ import { Button } from "@/presentation/components/ui/button";
 import { Badge } from "@/presentation/components/ui/badge";
 import { Input } from "@/presentation/components/ui/input";
 import { Label } from "@/presentation/components/ui/label";
+import { Switch } from "@/presentation/components/ui/switch";
+import { CopyButton } from "@/presentation/components/ui/copy-button";
+import { toast } from "sonner";
 import { formatCurrency, withBasePath } from "@/presentation/lib/utils";
 import {
   FileText,
@@ -83,6 +86,7 @@ export function DocumentStudio() {
     );
 
     window.open(url, "_blank");
+    toast.success("กำลังดาวน์โหลดเอกสาร Word (DOCX)", { description: `เลขที่หนังสือ ${docNumber}` });
     setTimeout(() => setDownloadingDocx(false), 1500);
   };
 
@@ -155,10 +159,11 @@ export function DocumentStudio() {
             variant="outline"
             className="text-xs gap-1.5 shadow-xs border-slate-300"
             onClick={handleDownloadDocx}
-            disabled={downloadingDocx}
+            loading={downloadingDocx}
+            loadingText="กำลังสร้างไฟล์..."
           >
             <Download className="h-4 w-4 text-blue-700" />
-            {downloadingDocx ? "กำลังสร้างไฟล์..." : "ส่งออก Word (DOCX)"}
+            ส่งออก Word (DOCX)
           </Button>
           <Button
             size="sm"
@@ -180,7 +185,7 @@ export function DocumentStudio() {
             <div
               key={t.id}
               onClick={() => setSelectedTemplate(t.id)}
-              className={`p-3 rounded-md border transition-all cursor-pointer space-y-2 ${
+              className={`p-3 rounded-md border transition-all cursor-pointer space-y-2 interactive-card ${
                 isSelected
                   ? "border-[#1b4332] bg-[#1b4332]/10 shadow-xs ring-1 ring-[#1b4332]"
                   : "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-400"
@@ -234,7 +239,10 @@ export function DocumentStudio() {
 
             {/* Document Number & Date */}
             <div className="space-y-1">
-              <Label className="text-xs">เลขที่หนังสือราชการ</Label>
+              <div className="flex items-center justify-between">
+                <Label className="text-xs">เลขที่หนังสือราชการ</Label>
+                <CopyButton value={docNumber} label="เลขที่หนังสือ" showText size="xs" />
+              </div>
               <Input
                 value={docNumber}
                 onChange={(e) => setDocNumber(e.target.value)}
@@ -271,34 +279,40 @@ export function DocumentStudio() {
             </div>
 
             {/* Toggles */}
-            <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between">
-                <span className="text-xs">ตราสัญลักษณ์กลาโหม (Official Logo)</span>
-                <input
-                  type="checkbox"
+                <Label htmlFor="doc-logo-toggle" className="text-xs font-normal cursor-pointer">
+                  ตราสัญลักษณ์กลาโหม (Official Logo)
+                </Label>
+                <Switch
+                  id="doc-logo-toggle"
+                  size="sm"
                   checked={includeLogo}
-                  onChange={(e) => setIncludeLogo(e.target.checked)}
-                  className="h-4 w-4 rounded text-emerald-600"
+                  onCheckedChange={setIncludeLogo}
                 />
               </div>
 
               <div className="flex items-center justify-between">
-                <span className="text-xs">QR Code e-Verification</span>
-                <input
-                  type="checkbox"
+                <Label htmlFor="doc-qr-toggle" className="text-xs font-normal cursor-pointer">
+                  QR Code e-Verification
+                </Label>
+                <Switch
+                  id="doc-qr-toggle"
+                  size="sm"
                   checked={includeQrCode}
-                  onChange={(e) => setIncludeQrCode(e.target.checked)}
-                  className="h-4 w-4 rounded text-emerald-600"
+                  onCheckedChange={setIncludeQrCode}
                 />
               </div>
 
               <div className="flex items-center justify-between">
-                <span className="text-xs">ลายมือชื่ออิเล็กทรอนิกส์ (e-Signature)</span>
-                <input
-                  type="checkbox"
+                <Label htmlFor="doc-sig-toggle" className="text-xs font-normal cursor-pointer">
+                  ลายมือชื่ออิเล็กทรอนิกส์ (e-Signature)
+                </Label>
+                <Switch
+                  id="doc-sig-toggle"
+                  size="sm"
                   checked={includeSignature}
-                  onChange={(e) => setIncludeSignature(e.target.checked)}
-                  className="h-4 w-4 rounded text-emerald-600"
+                  onCheckedChange={setIncludeSignature}
                 />
               </div>
             </div>

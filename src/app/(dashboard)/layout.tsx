@@ -63,10 +63,10 @@ export default function DashboardLayout({
         </div>
         <p className="text-sm font-semibold text-[#1e3a8a] flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 text-[#1d4ed8]" />
-          กำลังตรวจสอบสิทธิ์การเข้าถึงระบบ WeR-RTA...
+          กำลังตรวจสอบสิทธิ์การเข้าถึงระบบ WeR-RTA (Welfare and Rights Royal Thai Army)...
         </p>
-        <p className="text-xs text-slate-500 mt-1 font-mono">
-          กรมกำลังพลทหารบก (กพ.ทบ.) • ศปก.ทบ.
+        <p className="text-xs text-slate-500 mt-1 text-center">
+          ส่วนกำลังพล ฝ่ายกำลังพล ศูนย์ปฏิบัติการกองทัพบก (ฝกพ.ศปก.ทบ.) และ กองสิทธิกำลังพล กรมกำลังพลทหารบก (กสพ.สปบ.กพ.ทบ.)
         </p>
       </div>
     );

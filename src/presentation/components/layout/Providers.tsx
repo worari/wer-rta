@@ -3,6 +3,7 @@
 import React from "react";
 import { SessionProvider } from "next-auth/react";
 import { ThemeProvider as NextThemesProvider } from "next-themes";
+import { Toaster } from "sonner";
 
 const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH || "/wer-rta").replace(/\/$/, "");
 
@@ -34,6 +35,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
         disableTransitionOnChange
       >
         {children}
+        <Toaster
+          richColors
+          position="bottom-right"
+          closeButton
+          duration={3800}
+          toastOptions={{
+            style: { fontFamily: "Sarabun, Tahoma, sans-serif" },
+          }}
+        />
       </NextThemesProvider>
     </SessionProvider>
   );

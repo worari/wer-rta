@@ -44,19 +44,19 @@ export function AppHeader({ onToggleSidebar }: AppHeaderProps) {
               />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-bold text-base tracking-tight text-white">
-                  ระบบ WeR-RTA
+                  WeR-RTA
                 </span>
-                <span className="text-xs font-semibold text-blue-200 hidden md:inline">
-                  : บริหารจัดการสิทธิและสวัสดิการกำลังพล
+                <span className="text-xs font-semibold text-blue-100 hidden xl:inline">
+                  Welfare and Rights Royal Thai Army
                 </span>
-                <Badge variant="army" className="text-[10px] font-semibold uppercase tracking-wider py-0 px-2 bg-white/15 border-white/30 text-blue-100">
-                  ศปก.ทบ. • กพ.ทบ.
+                <Badge variant="army" className="text-[10px] font-semibold tracking-wide py-0 px-2 bg-white/15 border-white/30 text-blue-100">
+                  ฝกพ.ศปก.ทบ. • กสพ.สปบ.กพ.ทบ.
                 </Badge>
               </div>
-              <p className="text-xs text-slate-300 hidden sm:block">
-                ศูนย์ปฏิบัติการกองทัพบก • กรมกำลังพลทหารบก (Welfare and Rights RTA)
+              <p className="text-[11px] text-slate-200 hidden sm:block leading-tight">
+                ส่วนกำลังพล ฝ่ายกำลังพล ศูนย์ปฏิบัติการกองทัพบก (ฝกพ.ศปก.ทบ.) และ กองสิทธิกำลังพล กรมกำลังพลทหารบก (กสพ.สปบ.กพ.ทบ.)
               </p>
             </div>
           </Link>

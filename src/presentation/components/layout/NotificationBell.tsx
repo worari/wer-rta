@@ -15,6 +15,10 @@ import {
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
+import { Skeleton } from "../ui/skeleton";
+import { SwipeActionItem } from "../ui/swipe-action-item";
+import { executeWithUndo } from "../../lib/undo-toast";
+import { toast } from "sonner";
 
 export interface SystemNotificationItem {
   id: string;
@@ -51,6 +55,7 @@ export function NotificationBell() {
   const [notifications, setNotifications] = useState<SystemNotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(false);
+  const [badgeBumping, setBadgeBumping] = useState<boolean>(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const soundEnabledRef = useRef<boolean>(true);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -60,6 +65,14 @@ export function NotificationBell() {
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
   }, [soundEnabled]);
+
+  useEffect(() => {
+    if (unreadCount !== prevCountRef.current) {
+      setBadgeBumping(true);
+      const t = window.setTimeout(() => setBadgeBumping(false), 380);
+      return () => window.clearTimeout(t);
+    }
+  }, [unreadCount]);
 
   useEffect(() => {
     return () => {
@@ -152,40 +165,67 @@ export function NotificationBell() {
   }, [open]);
 
   const handleMarkAsRead = async (id: string, link?: string | null) => {
-    try {
-      await fetch("/api/notifications", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
+    const prevList = notifications;
+    const prevUnread = unreadCount;
+    const target = prevList.find((item) => item.id === id);
+
+    // Optimistic UI update immediately
+    if (target && !target.isRead) {
       setNotifications((prev) =>
         prev.map((item) => (item.id === id ? { ...item, isRead: true } : item))
       );
       setUnreadCount((prev) => Math.max(0, prev - 1));
       prevCountRef.current = Math.max(0, prevCountRef.current - 1);
-    } catch {
-      // silent
     }
 
     if (link) {
       setOpen(false);
       router.push(link);
     }
-  };
 
-  const handleMarkAllAsRead = async () => {
     try {
-      await fetch("/api/notifications", {
+      const res = await fetch("/api/notifications", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ all: true }),
+        body: JSON.stringify({ id }),
       });
-      setNotifications((prev) => prev.map((item) => ({ ...item, isRead: true })));
-      setUnreadCount(0);
-      prevCountRef.current = 0;
+      if (!res.ok) throw new Error("Failed");
     } catch {
-      // silent
+      // Rollback on failure
+      setNotifications(prevList);
+      setUnreadCount(prevUnread);
+      prevCountRef.current = prevUnread;
+      toast.error("ไม่สามารถอัปเดตสถานะการแจ้งเตือนได้");
     }
+  };
+
+  const handleMarkAllAsRead = () => {
+    const prevList = notifications;
+    const prevUnread = unreadCount;
+    if (prevUnread === 0) return;
+
+    executeWithUndo({
+      message: `ทำเครื่องหมายอ่านแล้วทั้งหมด (${prevUnread} รายการ)`,
+      undoLabel: "ย้อนกลับ",
+      onOptimistic: () => {
+        setNotifications((prev) => prev.map((item) => ({ ...item, isRead: true })));
+        setUnreadCount(0);
+        prevCountRef.current = 0;
+      },
+      onUndo: () => {
+        setNotifications(prevList);
+        setUnreadCount(prevUnread);
+        prevCountRef.current = prevUnread;
+      },
+      onCommit: async () => {
+        const res = await fetch("/api/notifications", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ all: true }),
+        });
+        if (!res.ok) throw new Error("Failed to mark all as read");
+      },
+    });
   };
 
   return (
@@ -203,7 +243,11 @@ export function NotificationBell() {
       >
         <Bell className="h-4 w-4" />
         {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow-sm ring-2 ring-[#154c79] animate-pulse">
+          <span
+            className={`absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow-sm ring-2 ring-[#154c79] ${
+              badgeBumping ? "animate-badge-bump" : ""
+            }`}
+          >
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
@@ -223,7 +267,11 @@ export function NotificationBell() {
                   การแจ้งเตือนเหตุการณ์
                 </span>
                 {unreadCount > 0 && (
-                  <Badge variant="destructive" className="ml-2 text-[10px] py-0 px-1.5 h-4 bg-rose-600 text-white border-0">
+                  <Badge
+                    variant="destructive"
+                    bumpKey={unreadCount}
+                    className="ml-2 text-[10px] py-0 px-1.5 h-4 bg-rose-600 text-white border-0"
+                  >
                     ใหม่ {unreadCount}
                   </Badge>
                 )}
@@ -255,7 +303,20 @@ export function NotificationBell() {
 
           {/* List Content */}
           <div className="overflow-y-auto flex-1 divide-y divide-slate-100 dark:divide-slate-800/80">
-            {notifications.length === 0 ? (
+            {loading && notifications.length === 0 ? (
+              <div className="p-4 space-y-3">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="flex gap-3 items-start">
+                    <Skeleton className="h-8 w-8 shrink-0" rounded="lg" />
+                    <div className="flex-1 space-y-1.5">
+                      <Skeleton className="h-3.5 w-3/4" />
+                      <Skeleton className="h-3 w-full" />
+                      <Skeleton className="h-2.5 w-1/3" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : notifications.length === 0 ? (
               <div className="py-12 px-4 text-center text-muted-foreground flex flex-col items-center justify-center">
                 <div className="h-10 w-10 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center mb-2">
                   <Bell className="h-5 w-5 text-slate-400 opacity-60" />
@@ -270,8 +331,24 @@ export function NotificationBell() {
                 const isLoss = item.type === "LOSS_INCIDENT";
 
                 return (
-                  <div
+                  <SwipeActionItem
                     key={item.id}
+                    className="rounded-none"
+                    rightActions={
+                      !item.isRead
+                        ? [
+                            {
+                              id: "mark-read",
+                              label: "อ่านแล้ว",
+                              icon: <CheckCheck className="h-4 w-4" />,
+                              tone: "success",
+                              onClick: () => handleMarkAsRead(item.id),
+                            },
+                          ]
+                        : []
+                    }
+                  >
+                  <div
                     onClick={() => handleMarkAsRead(item.id, item.link)}
                     className={`p-3.5 transition-colors cursor-pointer flex gap-3 text-left group ${
                       !item.isRead
@@ -323,6 +400,7 @@ export function NotificationBell() {
                       </div>
                     </div>
                   </div>
+                  </SwipeActionItem>
                 );
               })
             )}

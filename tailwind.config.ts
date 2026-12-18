@@ -103,12 +103,41 @@ const config: Config = {
           "0%, 100%": { transform: "translateY(0)" },
           "50%": { transform: "translateY(-6px)" },
         },
+        "badge-bump": {
+          "0%": { transform: "scale(1)" },
+          "35%": { transform: "scale(1.24)" },
+          "70%": { transform: "scale(0.94)" },
+          "100%": { transform: "scale(1)" },
+        },
+        shimmer: {
+          "0%": { backgroundPosition: "-200% 0" },
+          "100%": { backgroundPosition: "200% 0" },
+        },
+        shake: {
+          "0%, 100%": { transform: "translateX(0)" },
+          "20%": { transform: "translateX(-4px)" },
+          "40%": { transform: "translateX(4px)" },
+          "60%": { transform: "translateX(-3px)" },
+          "80%": { transform: "translateX(2px)" },
+        },
+        "pop-in": {
+          "0%": { opacity: "0", transform: "scale(0.88)" },
+          "70%": { opacity: "1", transform: "scale(1.04)" },
+          "100%": { opacity: "1", transform: "scale(1)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
         "pulse-slow": "pulse-slow 3s ease-in-out infinite",
         float: "float 4s ease-in-out infinite",
+        "badge-bump": "badge-bump 0.36s cubic-bezier(0.34, 1.56, 0.64, 1)",
+        shimmer: "shimmer 1.6s linear infinite",
+        shake: "shake 0.35s ease-in-out",
+        "pop-in": "pop-in 0.22s cubic-bezier(0.34, 1.56, 0.64, 1)",
+      },
+      transitionTimingFunction: {
+        spring: "cubic-bezier(0.34, 1.56, 0.64, 1)",
       },
       fontFamily: {
         sans: ["Sarabun", "TH Sarabun New", "var(--font-sans)", "Tahoma", "sans-serif"],

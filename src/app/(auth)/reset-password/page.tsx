@@ -8,6 +8,9 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../..
 import { Button } from "../../../presentation/components/ui/button";
 import { Input } from "../../../presentation/components/ui/input";
 import { Label } from "../../../presentation/components/ui/label";
+import { ValidatedField } from "../../../presentation/components/ui/validated-field";
+import { PasswordStrengthMeter, evaluatePasswordStrength } from "../../../presentation/components/ui/password-strength-meter";
+import { toast } from "sonner";
 import {
     Lock,
     Mail,
@@ -163,6 +166,7 @@ function ResetPasswordContent() {
             const data = await response.json();
 
             if (data.success) {
+                toast.success("ดำเนินการรีเซ็ตรหัสผ่านเรียบร้อยแล้ว");
                 setSuccess(true);
                 setTimeout(() => {
                     router.push("/login?reset=true");
@@ -207,10 +211,11 @@ function ResetPasswordContent() {
                         </div>
                     </Link>
                     <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                        ระบบสิทธิประโยชน์กำลังพล ทบ.
+                        WeR-RTA (Welfare and Rights Royal Thai Army)
                     </h1>
-                    <p className="text-xs font-medium text-slate-600">
-                        กรมกำลังพลทหารบก (กพ.ทบ.) • กองสิทธิกำลังพล สำนักปกครองและบริการกำลังพล กองทัพบก
+                    <p className="text-xs font-medium text-slate-600 leading-relaxed">
+                        ส่วนกำลังพล ฝ่ายกำลังพล ศูนย์ปฏิบัติการกองทัพบก (ฝกพ.ศปก.ทบ.)<br />
+                        และ กองสิทธิกำลังพล กรมกำลังพลทหารบก (กสพ.สปบ.กพ.ทบ.)
                     </p>
                 </div>
 
@@ -266,11 +271,12 @@ function ResetPasswordContent() {
 
                                 <Button
                                     type="submit"
-                                    disabled={isLoading}
+                                    loading={isLoading}
+                                    loadingText="กำลังส่งลิงค์..."
                                     className="w-full bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] hover:from-[#0c3d4a] hover:to-[#172e6e] text-white font-semibold text-xs sm:text-sm py-2.5 shadow-sm gap-1.5 border-0"
                                 >
                                     <Mail className="h-4 w-4 text-amber-300" />
-                                    {isLoading ? "กำลังส่งลิงค์..." : "ส่งลิงค์รีเซ็ต"}
+                                    ส่งลิงค์รีเซ็ต
                                 </Button>
                             </form>
                         ) : (
@@ -283,8 +289,19 @@ function ResetPasswordContent() {
                                     </div>
                                 </div>
 
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="newPassword">รหัสผ่านใหม่ (New Password)</Label>
+                                <ValidatedField
+                                    label="รหัสผ่านใหม่ (New Password)"
+                                    htmlFor="newPassword"
+                                    required
+                                    state={
+                                        !formData.newPassword
+                                            ? "idle"
+                                            : evaluatePasswordStrength(formData.newPassword).isValid
+                                            ? "valid"
+                                            : "warning"
+                                    }
+                                    successMessage="ปลอดภัยสูง"
+                                >
                                     <div className="relative">
                                         <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                                         <Input
@@ -293,46 +310,46 @@ function ResetPasswordContent() {
                                             type={showPassword ? "text" : "password"}
                                             required
                                             value={formData.newPassword}
+                                            validationState={
+                                                !formData.newPassword
+                                                    ? "idle"
+                                                    : evaluatePasswordStrength(formData.newPassword).isValid
+                                                    ? "valid"
+                                                    : "warning"
+                                            }
                                             onChange={handleChange}
-                                            className="pl-9 text-xs"
+                                            className="pl-9 pr-9 text-xs"
                                             placeholder="••••••••"
                                         />
                                         <button
                                             type="button"
                                             onClick={() => setShowPassword(!showPassword)}
-                                            className="absolute right-3 top-2.5 text-muted-foreground hover:text-slate-600"
+                                            className="absolute right-3 top-2.5 text-muted-foreground hover:text-slate-600 press-feedback"
                                         >
                                             {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                         </button>
                                     </div>
-                                    {formData.newPassword && (
-                                        <div className="space-y-2 mt-2">
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-xs text-muted-foreground">ความปลอดภัยของรหัสผ่าน:</span>
-                                                <span className={`text-xs font-medium ${passwordStrength <= 20 ? 'text-red-600' : passwordStrength <= 60 ? 'text-yellow-600' : 'text-green-600'}`}>{getPasswordStrengthText()}</span>
-                                            </div>
-                                            <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-1.5">
-                                                <div
-                                                    className={`h-1.5 rounded-full transition-all ${getPasswordStrengthColor()}`}
-                                                    style={{ width: `${passwordStrength}%` }}
-                                                ></div>
-                                            </div>
-                                            {passwordErrors.length > 0 && (
-                                                <ul className="text-xs text-rose-600 dark:text-rose-400 space-y-1">
-                                                    {passwordErrors.map((error, idx) => (
-                                                        <li key={idx} className="flex items-center gap-1">
-                                                            <AlertCircle className="h-3 w-3" />
-                                                            {error}
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
+                                    <PasswordStrengthMeter password={formData.newPassword} className="mt-2" />
+                                </ValidatedField>
 
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="confirmPassword">ยืนยันรหัสผ่านใหม่ (Confirm New Password)</Label>
+                                <ValidatedField
+                                    label="ยืนยันรหัสผ่านใหม่ (Confirm New Password)"
+                                    htmlFor="confirmPassword"
+                                    required
+                                    state={
+                                        !formData.confirmPassword
+                                            ? "idle"
+                                            : formData.newPassword === formData.confirmPassword
+                                            ? "valid"
+                                            : "error"
+                                    }
+                                    error={
+                                        formData.confirmPassword && formData.newPassword !== formData.confirmPassword
+                                            ? "รหัสผ่านไม่ตรงกัน"
+                                            : null
+                                    }
+                                    successMessage="รหัสผ่านตรงกัน"
+                                >
                                     <div className="relative">
                                         <KeyRound className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                                         <Input
@@ -341,39 +358,35 @@ function ResetPasswordContent() {
                                             type={showConfirmPassword ? "text" : "password"}
                                             required
                                             value={formData.confirmPassword}
+                                            validationState={
+                                                !formData.confirmPassword
+                                                    ? "idle"
+                                                    : formData.newPassword === formData.confirmPassword
+                                                    ? "valid"
+                                                    : "error"
+                                            }
                                             onChange={handleChange}
-                                            className="pl-9 text-xs"
+                                            className="pl-9 pr-9 text-xs"
                                             placeholder="••••••••"
                                         />
                                         <button
                                             type="button"
                                             onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                                            className="absolute right-3 top-2.5 text-muted-foreground hover:text-slate-600"
+                                            className="absolute right-3 top-2.5 text-muted-foreground hover:text-slate-600 press-feedback"
                                         >
                                             {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                         </button>
                                     </div>
-                                    {formData.confirmPassword && formData.newPassword !== formData.confirmPassword && (
-                                        <p className="text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1">
-                                            <AlertCircle className="h-3.5 w-3.5" />
-                                            รหัสผ่านไม่ตรงกัน
-                                        </p>
-                                    )}
-                                    {formData.confirmPassword && formData.newPassword === formData.confirmPassword && (
-                                        <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1">
-                                            <CheckCircle className="h-3.5 w-3.5" />
-                                            รหัสผ่านตรงกัน
-                                        </p>
-                                    )}
-                                </div>
+                                </ValidatedField>
 
                                 <Button
                                     type="submit"
-                                    disabled={isLoading}
+                                    loading={isLoading}
+                                    loadingText="กำลังรีเซ็ต..."
                                     className="w-full bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] hover:from-[#0c3d4a] hover:to-[#172e6e] text-white font-semibold text-xs sm:text-sm py-2.5 shadow-sm gap-1.5 border-0"
                                 >
                                     <RotateCcw className="h-4 w-4 text-amber-300" />
-                                    {isLoading ? "กำลังรีเซ็ต..." : "รีเซ็ตรหัสผ่าน"}
+                                    รีเซ็ตรหัสผ่าน
                                 </Button>
                             </form>
                         )}

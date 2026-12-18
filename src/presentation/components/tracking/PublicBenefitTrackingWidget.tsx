@@ -209,10 +209,10 @@ export function PublicBenefitTrackingWidget() {
             <div>
               <div className="flex items-center gap-2">
                 <Badge variant="army" className="text-[11px] font-semibold py-0.5 px-2">
-                  ระบบ WeR-RTA Tracking
+                  WeR-RTA Tracking
                 </Badge>
                 <span className="text-xs font-medium text-[#1e3a8a]/80">
-                  ศปก.ทบ. • กพ.ทบ.
+                  ฝกพ.ศปก.ทบ. • กสพ.สปบ.กพ.ทบ.
                 </span>
               </div>
               <CardTitle className="text-xl sm:text-2xl font-bold text-slate-900 mt-1.5 flex items-center gap-2">

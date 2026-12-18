@@ -53,22 +53,38 @@ import { formatNationalId } from "../../lib/utils";
 import { ExtendedFamilySection } from "./ExtendedFamilySection";
 import { PersonnelSearchAutocomplete } from "@/presentation/components/ui/PersonnelSearchAutocomplete";
 import {
+  AdditionalSpouseRecord,
   ExtendedFamilyProfile,
+  MAX_ISLAMIC_SPOUSES,
+  distributeSpouseAllocations,
   EDUCATION_OPTIONS,
   HOUSING_STATUS_LABELS,
   RELATION_LABELS,
 } from "@/core/domain/entities/ExtendedFamily";
+import { Switch } from "@/presentation/components/ui/switch";
+import { toast } from "sonner";
 
 const EMPTY_EXTENDED_FAMILY: ExtendedFamilyProfile = {
   father: null,
   mother: null,
   siblings: [],
   spouseExtra: {},
+  isIslamicPolygamyCase: false,
+  additionalSpouses: [],
   childrenExtra: [],
   housingStatus: "OWNED",
   housingConditionNote: "",
   housePhotos: [],
 };
+
+interface AdditionalSpouseFormState extends AdditionalSpouseRecord {
+  birthDay: number;
+  birthMonth: number;
+  birthYearBE: number;
+  nationalIdError?: string;
+  phoneError?: string;
+  bankError?: string;
+}
 
 export interface ChildFormState {
   nationalId: string;
@@ -215,6 +231,10 @@ export function FamilyTable() {
 
   // Extended Family State (Father, Mother, Siblings, Education/Occupation/Income, House Photos)
   const [extendedFamily, setExtendedFamily] = useState<ExtendedFamilyProfile>(EMPTY_EXTENDED_FAMILY);
+
+  // เคสพิเศษ: ศาสนาอิสลาม (สามารถมีคู่สมรสตามกฎหมายได้มากกว่า 1 คน สูงสุด 4 คน)
+  const [isIslamicPolygamyCase, setIsIslamicPolygamyCase] = useState<boolean>(false);
+  const [additionalSpouses, setAdditionalSpouses] = useState<AdditionalSpouseFormState[]>([]);
 
   // Auto-calculate spouse age & ISO dateOfBirth from Thai date parts
   useEffect(() => {
@@ -402,7 +422,48 @@ export function FamilyTable() {
       setChildrenList([]);
     }
 
-    // Populate Extended Family (Father, Mother, Siblings, Housing & Photos)
+    // Populate Extended Family (Father, Mother, Siblings, Housing & Photos, Islamic Multi-Spouse)
+    const rawExtraSpouses = Array.isArray(p.extendedFamily?.additionalSpouses)
+      ? p.extendedFamily!.additionalSpouses
+      : [];
+    const mappedExtraSpouses: AdditionalSpouseFormState[] = rawExtraSpouses
+      .slice(0, MAX_ISLAMIC_SPOUSES - 1)
+      .map((sp, idx) => {
+        const bParts = toThaiDateParts(sp.dateOfBirth);
+        const defYear = sp.age ? currentBE - sp.age : currentBE - 32;
+        const bDay = bParts ? bParts.day : 1;
+        const bMonth = bParts ? bParts.month : 1;
+        const bYear = bParts ? bParts.yearBE : defYear;
+        const calcAge = bParts ? calcAgeFromBE(bDay, bMonth, bYear) : Number(sp.age || 32);
+        return {
+          ...sp,
+          id: sp.id || `spouse-${idx + 2}-${Date.now()}`,
+          spouseOrder: idx + 2,
+          title: sp.title || "นาง",
+          nationalId: (sp.nationalId || "").replace(/\D/g, "").slice(0, 13),
+          phone: (sp.phone || "").replace(/\D/g, "").slice(0, 10),
+          bankName: sp.bankName || "กรุงไทย",
+          bankAccountNumber: (sp.bankAccountNumber || "").replace(/\D/g, "").slice(0, 15),
+          dateOfBirth: thaiDateToISO(bDay, bMonth, bYear),
+          age: calcAge,
+          birthDay: bDay,
+          birthMonth: bMonth,
+          birthYearBE: bYear,
+          isAlive: sp.isAlive !== false,
+          isLegallyMarried: sp.isLegallyMarried !== false,
+          hasPensionRights: sp.hasPensionRights !== false,
+          allocationPercentage: Number(sp.allocationPercentage ?? 0),
+          nationalIdError: "",
+          phoneError: "",
+          bankError: "",
+        };
+      });
+
+    setIsIslamicPolygamyCase(
+      Boolean(p.extendedFamily?.isIslamicPolygamyCase) || mappedExtraSpouses.length > 0
+    );
+    setAdditionalSpouses(mappedExtraSpouses);
+
     setExtendedFamily(
       p.extendedFamily
         ? {
@@ -410,6 +471,9 @@ export function FamilyTable() {
             mother: p.extendedFamily.mother ?? null,
             siblings: Array.isArray(p.extendedFamily.siblings) ? p.extendedFamily.siblings : [],
             spouseExtra: p.extendedFamily.spouseExtra || {},
+            isIslamicPolygamyCase:
+              Boolean(p.extendedFamily.isIslamicPolygamyCase) || mappedExtraSpouses.length > 0,
+            additionalSpouses: rawExtraSpouses,
             childrenExtra: Array.isArray(p.extendedFamily.childrenExtra) ? p.extendedFamily.childrenExtra : [],
             housingStatus: p.extendedFamily.housingStatus || "OWNED",
             housingConditionNote: p.extendedFamily.housingConditionNote || "",
@@ -419,6 +483,96 @@ export function FamilyTable() {
     );
 
     setIsModalOpen(true);
+  };
+
+  // ── Multi-Spouse Helpers (เคสพิเศษศาสนาอิสลาม สูงสุด 4 คน) ──
+  const redistributeAllSpousesEqual = (nextExtraList: AdditionalSpouseFormState[]) => {
+    const totalCount = 1 + nextExtraList.length;
+    const shares = distributeSpouseAllocations(totalCount, 50);
+    setSpouseData((prev) => ({
+      ...prev,
+      allocationPercentage: shares[0] ?? 50,
+    }));
+    setAdditionalSpouses(
+      nextExtraList.map((sp, i) => ({
+        ...sp,
+        spouseOrder: i + 2,
+        allocationPercentage: shares[i + 1] ?? 0,
+      }))
+    );
+  };
+
+  const handleToggleIslamicPolygamy = (enabled: boolean) => {
+    setIsIslamicPolygamyCase(enabled);
+    if (!enabled) {
+      setAdditionalSpouses([]);
+      setSpouseData((prev) => ({ ...prev, allocationPercentage: 50 }));
+    } else if (!spouseData.hasSpouse) {
+      setSpouseData((prev) => ({ ...prev, hasSpouse: true }));
+    }
+  };
+
+  const handleAddAdditionalSpouse = () => {
+    if (additionalSpouses.length >= MAX_ISLAMIC_SPOUSES - 1) {
+      toast.info(`บันทึกคู่สมรสตามหลักศาสนาอิสลามได้สูงสุด ${MAX_ISLAMIC_SPOUSES} คน`);
+      return;
+    }
+    const defYear = currentBE - 30;
+    const nextItem: AdditionalSpouseFormState = {
+      id: `spouse-${Date.now()}-${additionalSpouses.length + 2}`,
+      spouseOrder: additionalSpouses.length + 2,
+      nationalId: "",
+      title: "นาง",
+      firstName: "",
+      lastName: "",
+      dateOfBirth: thaiDateToISO(1, 1, defYear),
+      age: calcAgeFromBE(1, 1, defYear),
+      birthDay: 1,
+      birthMonth: 1,
+      birthYearBE: defYear,
+      isAlive: true,
+      isLegallyMarried: true,
+      marriageCertNumber: "",
+      educationLevel: "",
+      occupation: "",
+      monthlyIncome: 0,
+      phone: "",
+      address: "",
+      bankName: "กรุงไทย",
+      bankAccountNumber: "",
+      hasPensionRights: true,
+      allocationPercentage: 0,
+      nationalIdError: "",
+      phoneError: "",
+      bankError: "",
+    };
+    redistributeAllSpousesEqual([...additionalSpouses, nextItem]);
+  };
+
+  const handleRemoveAdditionalSpouse = (index: number) => {
+    const next = additionalSpouses.filter((_, i) => i !== index);
+    redistributeAllSpousesEqual(next);
+  };
+
+  const handleUpdateAdditionalSpouse = (
+    index: number,
+    patch: Partial<AdditionalSpouseFormState>
+  ) => {
+    setAdditionalSpouses((prev) =>
+      prev.map((sp, i) => {
+        if (i !== index) return sp;
+        const merged = { ...sp, ...patch };
+        if (
+          patch.birthDay !== undefined ||
+          patch.birthMonth !== undefined ||
+          patch.birthYearBE !== undefined
+        ) {
+          merged.age = calcAgeFromBE(merged.birthDay, merged.birthMonth, merged.birthYearBE);
+          merged.dateOfBirth = thaiDateToISO(merged.birthDay, merged.birthMonth, merged.birthYearBE);
+        }
+        return merged;
+      })
+    );
   };
 
   // แบ่งสัดส่วนบุตร 25% เฉลี่ยเท่ากันทุกคน เป็นทศนิยม 2 หลัก (เช่น 2 คน = คนละ 12.50%)
@@ -571,8 +725,32 @@ export function FamilyTable() {
         }
       }
       if (hasError) {
-        setErrorMessage("กรุณาตรวจสอบข้อมูลคู่สมรสให้ถูกต้องก่อนบันทึก");
+        setErrorMessage("กรุณาตรวจสอบข้อมูลคู่สมรสคนที่ 1 ให้ถูกต้องก่อนบันทึก");
         return;
+      }
+
+      // Validate Additional Spouses (เคสพิเศษศาสนาอิสลาม)
+      if (isIslamicPolygamyCase && additionalSpouses.length > 0) {
+        for (let i = 0; i < additionalSpouses.length; i++) {
+          const sp = additionalSpouses[i];
+          const label = `คู่สมรสคนที่ ${i + 2}`;
+          if (!sp.firstName.trim() || !sp.lastName.trim()) {
+            setErrorMessage(`${label}: กรุณาระบุชื่อและนามสกุล`);
+            return;
+          }
+          if (sp.nationalId && !validateThaiCitizenId(sp.nationalId)) {
+            setErrorMessage(`${label}: เลขบัตรประชาชนไม่ถูกต้อง (ต้องเป็นตัวเลข 13 หลักและผ่าน Check Digit)`);
+            return;
+          }
+          if (sp.phone && !validateMobilePhone(sp.phone)) {
+            setErrorMessage(`${label}: เบอร์โทรไม่ถูกต้อง (ต้องเป็นตัวเลข 10 หลัก เริ่มต้นด้วย 06, 08 หรือ 09)`);
+            return;
+          }
+          if (sp.bankAccountNumber && !/^\d{10,15}$/.test(sp.bankAccountNumber)) {
+            setErrorMessage(`${label}: หมายเลขบัญชีธนาคารต้องเป็นตัวเลข 10-15 หลัก`);
+            return;
+          }
+        }
       }
     }
 
@@ -641,6 +819,32 @@ export function FamilyTable() {
         })),
         extendedFamily: {
           ...extendedFamily,
+          isIslamicPolygamyCase: spouseData.hasSpouse && isIslamicPolygamyCase,
+          additionalSpouses:
+            spouseData.hasSpouse && isIslamicPolygamyCase
+              ? additionalSpouses.map((sp, idx) => ({
+                  id: sp.id,
+                  spouseOrder: idx + 2,
+                  nationalId: sp.nationalId,
+                  title: sp.title || "นาง",
+                  firstName: sp.firstName.trim(),
+                  lastName: sp.lastName.trim(),
+                  dateOfBirth: sp.dateOfBirth,
+                  age: Number(sp.age || 0),
+                  isAlive: sp.isAlive,
+                  isLegallyMarried: sp.isLegallyMarried,
+                  marriageCertNumber: sp.marriageCertNumber || "",
+                  educationLevel: sp.educationLevel || "",
+                  occupation: sp.occupation || "",
+                  monthlyIncome: Number(sp.monthlyIncome || 0),
+                  phone: sp.phone || "",
+                  address: sp.address || "",
+                  bankName: sp.bankName || "กรุงไทย",
+                  bankAccountNumber: sp.bankAccountNumber || "",
+                  hasPensionRights: sp.hasPensionRights ?? true,
+                  allocationPercentage: Number(Number(sp.allocationPercentage ?? 0).toFixed(2)),
+                }))
+              : [],
           spouseExtra: spouseData.hasSpouse
             ? {
                 educationLevel: spouseData.educationLevel || "",
@@ -665,6 +869,7 @@ export function FamilyTable() {
       const json = await res.json();
       if (json.success) {
         setSaveSuccess(true);
+        toast.success("บันทึกข้อมูลครอบครัวกำลังพลเรียบร้อยแล้ว");
         await fetchPersonnel();
       } else {
         setErrorMessage(json.error || "เกิดข้อผิดพลาดในการบันทึกข้อมูล");
@@ -686,6 +891,7 @@ export function FamilyTable() {
       p.lastName.toLowerCase().includes(q) ||
       p.militaryId.toLowerCase().includes(q) ||
       (p.spouse && p.spouse.fullName.toLowerCase().includes(q)) ||
+      (ext?.additionalSpouses?.some((sp) => `${sp.title}${sp.firstName} ${sp.lastName}`.toLowerCase().includes(q))) ||
       (p.children && p.children.some((c) => c.fullName.toLowerCase().includes(q))) ||
       (ext?.father && `${ext.father.firstName} ${ext.father.lastName}`.toLowerCase().includes(q)) ||
       (ext?.mother && `${ext.mother.firstName} ${ext.mother.lastName}`.toLowerCase().includes(q)) ||
@@ -900,8 +1106,14 @@ export function FamilyTable() {
           <div className="space-y-3.5">
             {paginatedList.map((p) => {
               const hasSuccessor = p.children?.some((c) => c.age >= 18 && c.age <= 35);
+              const extraSpousesTotalAlloc =
+                p.extendedFamily?.additionalSpouses?.reduce(
+                  (sum, sp) => sum + Number(sp.allocationPercentage || 0),
+                  0
+                ) || 0;
               const totalAllocation =
                 (p.spouse?.allocationPercentage || 0) +
+                extraSpousesTotalAlloc +
                 (p.children?.reduce((sum, c) => sum + (c.allocationPercentage || 0), 0) || 0);
               const totalScholarship =
                 p.children?.reduce((sum, c) => {
@@ -1025,31 +1237,64 @@ export function FamilyTable() {
                       </div>
 
                       {p.spouse ? (
-                        <div className="text-xs space-y-1 pt-0.5">
-                          <p className="font-semibold text-slate-800 dark:text-slate-200">
-                            {p.spouse.fullName} {p.spouse.age ? `(อายุ ${p.spouse.age} ปี)` : ""}
-                            {p.spouse.dateOfBirth && (
-                              <span className="text-[10px] text-muted-foreground font-normal ml-1.5">
-                                • เกิด {formatThaiBE(p.spouse.dateOfBirth)}
+                        <div className="text-xs space-y-1.5 pt-0.5">
+                          <div className="space-y-0.5">
+                            <p className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 flex-wrap">
+                              {(p.extendedFamily?.additionalSpouses?.length ?? 0) > 0 && (
+                                <Badge variant="outline" className="text-[9px] px-1 py-0 border-purple-300 text-purple-700">
+                                  คนที่ 1
+                                </Badge>
+                              )}
+                              <span>
+                                {p.spouse.fullName} {p.spouse.age ? `(อายุ ${p.spouse.age} ปี)` : ""}
                               </span>
+                              {p.spouse.dateOfBirth && (
+                                <span className="text-[10px] text-muted-foreground font-normal">
+                                  • เกิด {formatThaiBE(p.spouse.dateOfBirth)}
+                                </span>
+                              )}
+                            </p>
+                            <p className="font-mono text-[10px] text-muted-foreground">
+                              เลขบัตร: {formatNationalId(p.spouse.nationalId)} {p.spouse.phone ? `| โทร: ${p.spouse.phone}` : ""}
+                            </p>
+                            {p.spouse.bankAccountNumber && (
+                              <p className="text-[10px] text-muted-foreground">
+                                บัญชี: {p.spouse.bankName ? `${p.spouse.bankName} ` : ""}{p.spouse.bankAccountNumber}
+                              </p>
                             )}
-                          </p>
-                          <p className="font-mono text-[10px] text-muted-foreground">
-                            เลขบัตร: {formatNationalId(p.spouse.nationalId)} {p.spouse.phone ? `| โทร: ${p.spouse.phone}` : ""}
-                          </p>
-                          {p.spouse.bankAccountNumber && (
-                            <p className="text-[10px] text-muted-foreground">
-                              บัญชี: {p.spouse.bankName ? `${p.spouse.bankName} ` : ""}{p.spouse.bankAccountNumber}
+                            {p.spouse.marriageCertNumber && (
+                              <p className="text-[10px] text-muted-foreground">
+                                ทะเบียนสมรส: {p.spouse.marriageCertNumber}
+                              </p>
+                            )}
+                            <p className="text-[11px] text-purple-700 dark:text-purple-300 font-semibold pt-0.5">
+                              สิทธิจัดสรรบำเหน็จตกทอด: {Number(p.spouse.allocationPercentage ?? 50).toFixed(2)}%
                             </p>
+                          </div>
+
+                          {/* คู่สมรสเพิ่มเติม (เคสพิเศษศาสนาอิสลาม) */}
+                          {(p.extendedFamily?.additionalSpouses?.length ?? 0) > 0 && (
+                            <div className="pt-1.5 border-t border-purple-200/70 space-y-1.5">
+                              <Badge variant="army" className="text-[9px] px-1.5 py-0">
+                                เคสพิเศษศาสนาอิสลาม • รวมคู่สมรส {1 + (p.extendedFamily?.additionalSpouses?.length ?? 0)} คน
+                              </Badge>
+                              {p.extendedFamily!.additionalSpouses!.map((sp, sIdx) => (
+                                <div key={sp.id || sIdx} className="pl-2 border-l-2 border-teal-400 space-y-0.5">
+                                  <p className="font-semibold text-slate-800 dark:text-slate-200 text-[11px]">
+                                    คนที่ {sIdx + 2}: {sp.title}{sp.firstName} {sp.lastName}
+                                    {sp.age ? ` (อายุ ${sp.age} ปี)` : ""}
+                                    <span className="ml-1.5 text-purple-700 font-mono">
+                                      • {Number(sp.allocationPercentage || 0).toFixed(2)}%
+                                    </span>
+                                  </p>
+                                  <p className="font-mono text-[10px] text-muted-foreground">
+                                    {sp.nationalId ? `เลขบัตร: ${formatNationalId(sp.nationalId)}` : ""}
+                                    {sp.phone ? ` | โทร: ${sp.phone}` : ""}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
                           )}
-                          {p.spouse.marriageCertNumber && (
-                            <p className="text-[10px] text-muted-foreground">
-                              ทะเบียนสมรส: {p.spouse.marriageCertNumber}
-                            </p>
-                          )}
-                          <p className="text-[11px] text-purple-700 dark:text-purple-300 font-semibold pt-0.5">
-                            สิทธิจัดสรรบำเหน็จตกทอด: {Number(p.spouse.allocationPercentage ?? 50).toFixed(2)}%
-                          </p>
                         </div>
                       ) : (
                         <p className="text-xs text-muted-foreground italic py-4">โสด / ยังไม่ได้บันทึกข้อมูลคู่สมรส</p>
@@ -1168,8 +1413,14 @@ export function FamilyTable() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {paginatedList.map((p) => {
               const hasSuccessor = p.children?.some((c) => c.age >= 18 && c.age <= 35);
+              const extraSpousesTotalAlloc =
+                p.extendedFamily?.additionalSpouses?.reduce(
+                  (sum, sp) => sum + Number(sp.allocationPercentage || 0),
+                  0
+                ) || 0;
               const totalAllocation =
                 (p.spouse?.allocationPercentage || 0) +
+                extraSpousesTotalAlloc +
                 (p.children?.reduce((sum, c) => sum + (c.allocationPercentage || 0), 0) || 0);
 
               return (
@@ -1252,6 +1503,18 @@ export function FamilyTable() {
                         <p className="text-[10px] text-purple-700 dark:text-purple-300 font-semibold">
                           สิทธิบำเหน็จตกทอด: {Number(p.spouse.allocationPercentage ?? 50).toFixed(2)}%
                         </p>
+                        {(p.extendedFamily?.additionalSpouses?.length ?? 0) > 0 && (
+                          <div className="pt-1 mt-1 border-t border-purple-200/70 space-y-0.5">
+                            <p className="text-[10px] font-bold text-[#0f4c5c]">
+                              คู่สมรสเพิ่มเติม (ศาสนาอิสลาม): +{p.extendedFamily!.additionalSpouses!.length} คน
+                            </p>
+                            {p.extendedFamily!.additionalSpouses!.map((sp, sIdx) => (
+                              <p key={sp.id || sIdx} className="text-[10px] text-slate-700">
+                                • คนที่ {sIdx + 2}: {sp.title}{sp.firstName} {sp.lastName} ({Number(sp.allocationPercentage || 0).toFixed(2)}%)
+                              </p>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <p className="text-[10px] text-muted-foreground italic py-1">โสด / ยังไม่ได้บันทึกข้อมูลคู่สมรส</p>
@@ -1454,18 +1717,42 @@ export function FamilyTable() {
               )}
             </div>
 
-            {/* Section 2: Spouse Information */}
+            {/* Section 2: Spouse Information (รองรับเคสพิเศษศาสนาอิสลาม มีคู่สมรสได้มากกว่า 1 คน สูงสุด 4 คน) */}
             <div className="p-4 rounded-xl border border-purple-200/80 bg-purple-50/30 dark:border-purple-900/50 dark:bg-purple-950/10 space-y-3">
-              <div className="flex items-center justify-between border-b border-purple-100 dark:border-purple-900/50 pb-2">
-                <Label className="text-xs font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
-                  <Heart className="h-4 w-4 text-purple-600 fill-purple-600" />
-                  2. ข้อมูลคู่สมรสตามกฎหมาย (Spouse)
-                </Label>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-purple-100 dark:border-purple-900/50 pb-2.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Label className="text-xs font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
+                    <Heart className="h-4 w-4 text-purple-600 fill-purple-600" />
+                    2. ข้อมูลคู่สมรสตามกฎหมาย (Spouse)
+                  </Label>
+                  {spouseData.hasSpouse && (
+                    <Badge
+                      variant={isIslamicPolygamyCase ? "army" : "outline"}
+                      bumpKey={`${isIslamicPolygamyCase}-${1 + additionalSpouses.length}`}
+                      className="text-[10px]"
+                    >
+                      {isIslamicPolygamyCase
+                        ? `คู่สมรส ${1 + additionalSpouses.length} / ${MAX_ISLAMIC_SPOUSES} คน (รวม ${(
+                            Number(spouseData.allocationPercentage || 0) +
+                            additionalSpouses.reduce((s, x) => s + Number(x.allocationPercentage || 0), 0)
+                          ).toFixed(2)}%)`
+                        : "1 คน"}
+                    </Badge>
+                  )}
+                </div>
+
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={spouseData.hasSpouse}
-                    onChange={(e) => setSpouseData((prev) => ({ ...prev, hasSpouse: e.target.checked }))}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setSpouseData((prev) => ({ ...prev, hasSpouse: checked }));
+                      if (!checked) {
+                        setIsIslamicPolygamyCase(false);
+                        setAdditionalSpouses([]);
+                      }
+                    }}
                     className="rounded border-slate-300 text-purple-600 focus:ring-purple-500"
                   />
                   <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -1473,6 +1760,76 @@ export function FamilyTable() {
                   </span>
                 </label>
               </div>
+
+              {/* เคสพิเศษ: ศาสนาอิสลาม (มีคู่สมรสตามกฎหมายได้มากกว่า 1 คน สูงสุด 4 คน) */}
+              {spouseData.hasSpouse && (
+                <div className="rounded-lg border border-teal-200 bg-teal-50/60 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-[#0f4c5c]">
+                        เคสพิเศษ: กำลังพลศาสนาอิสลาม (สามารถมีคู่สมรสได้มากกว่า 1 คน สูงสุด {MAX_ISLAMIC_SPOUSES} คน)
+                      </span>
+                      {selectedPersonnelRecord &&
+                        String((selectedPersonnelRecord as any).religion || "")
+                          .toUpperCase()
+                          .match(/ISLAM|อิสลาม/) && (
+                          <Badge variant="success" className="text-[9px] px-1.5 py-0">
+                            ตรวจพบศาสนาอิสลามในประวัติ
+                          </Badge>
+                        )}
+                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      เปิดใช้งานเพื่อบันทึกข้อมูลคู่สมรสคนที่ 2–4 และหารสัดส่วนบำเหน็จตกทอด 50% เฉลี่ยให้ทายาทคู่สมรสแต่ละคน
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Label htmlFor="islamic-polygamy-toggle" className="text-[11px] font-semibold text-[#0f4c5c] cursor-pointer">
+                      {isIslamicPolygamyCase ? "เปิดใช้งานแล้ว" : "เปิดเคสพิเศษ"}
+                    </Label>
+                    <Switch
+                      id="islamic-polygamy-toggle"
+                      size="sm"
+                      checked={isIslamicPolygamyCase}
+                      onCheckedChange={handleToggleIslamicPolygamy}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {spouseData.hasSpouse && isIslamicPolygamyCase && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <span className="text-xs font-bold text-purple-900 flex items-center gap-1.5">
+                    <Badge className="bg-purple-600 text-white text-[10px]">คู่สมรสคนที่ 1 (หลัก)</Badge>
+                    <span className="text-[11px] font-normal text-slate-600">
+                      บันทึกลงตารางคู่สมรสหลัก และคู่สมรสคนที่ 2–4 จะถูกบันทึกเชื่อมโยงในประวัติครอบครัวเดียวกัน
+                    </span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {additionalSpouses.length > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => redistributeAllSpousesEqual(additionalSpouses)}
+                        className="h-7 text-[11px] px-2.5 border-purple-300 text-purple-700 hover:bg-purple-50"
+                      >
+                        หาร 50% เฉลี่ยเท่ากัน
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={additionalSpouses.length >= MAX_ISLAMIC_SPOUSES - 1}
+                      onClick={handleAddAdditionalSpouse}
+                      className="h-7 text-[11px] px-2.5 gap-1 bg-[#0f4c5c] hover:bg-[#0c3d4a] text-white"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      เพิ่มคู่สมรสคนที่ {additionalSpouses.length + 2}
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               {spouseData.hasSpouse ? (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
@@ -1754,6 +2111,274 @@ export function FamilyTable() {
                   กำลังพลไม่มีคู่สมรส หรือยังไม่ได้ระบุข้อมูลคู่สมรส
                 </p>
               )}
+
+              {/* Additional Spouses Form Cards (คู่สมรสคนที่ 2 - 4 กรณีศาสนาอิสลาม) */}
+              {spouseData.hasSpouse && isIslamicPolygamyCase && additionalSpouses.length > 0 && (
+                <div className="space-y-3 pt-2">
+                  {additionalSpouses.map((sp, spIdx) => (
+                    <div
+                      key={sp.id}
+                      className="rounded-xl border border-teal-200 bg-white p-3.5 space-y-3 shadow-2xs"
+                    >
+                      <div className="flex items-center justify-between border-b border-teal-100 pb-2">
+                        <div className="flex items-center gap-2">
+                          <Badge variant="army" className="text-[10px] font-bold">
+                            คู่สมรสคนที่ {spIdx + 2} (เคสพิเศษศาสนาอิสลาม)
+                          </Badge>
+                          <span className="text-[11px] font-mono font-bold text-purple-700">
+                            สิทธิ {Number(sp.allocationPercentage || 0).toFixed(2)}%
+                          </span>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleRemoveAdditionalSpouse(spIdx)}
+                          className="h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50 text-[11px] gap-1"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          ลบ
+                        </Button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="space-y-1">
+                          <Label className="text-xs">คำนำหน้า</Label>
+                          <Input
+                            value={sp.title}
+                            onChange={(e) => handleUpdateAdditionalSpouse(spIdx, { title: e.target.value })}
+                            placeholder="นาง / นางสาว"
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs">ชื่อคู่สมรส</Label>
+                          <Input
+                            value={sp.firstName}
+                            onChange={(e) => handleUpdateAdditionalSpouse(spIdx, { firstName: e.target.value })}
+                            placeholder="ชื่อ"
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs">นามสกุล</Label>
+                          <Input
+                            value={sp.lastName}
+                            onChange={(e) => handleUpdateAdditionalSpouse(spIdx, { lastName: e.target.value })}
+                            placeholder="นามสกุล"
+                            className="h-8 text-xs"
+                          />
+                        </div>
+
+                        <div className="space-y-1 sm:col-span-2">
+                          <Label className="text-xs">เลขบัตรประชาชน 13 หลัก (เฉพาะตัวเลข)</Label>
+                          <Input
+                            value={sp.nationalId}
+                            onChange={(e) => {
+                              const v = e.target.value.replace(/\D/g, "").slice(0, 13);
+                              let err = "";
+                              if (v.length === 13) {
+                                err = validateThaiCitizenId(v) ? "" : "เลขบัตรประชาชนไม่ผ่าน check digit";
+                              } else if (v.length > 0) {
+                                err = `กรอกแล้ว ${v.length}/13 หลัก`;
+                              }
+                              handleUpdateAdditionalSpouse(spIdx, { nationalId: v, nationalIdError: err });
+                            }}
+                            inputMode="numeric"
+                            maxLength={13}
+                            placeholder="0000000000000"
+                            validationState={sp.nationalIdError ? "error" : sp.nationalId.length === 13 ? "valid" : "idle"}
+                            className="h-8 text-xs font-mono"
+                          />
+                          {sp.nationalIdError && <p className="text-[10px] text-rose-600">{sp.nationalIdError}</p>}
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs">เบอร์โทรศัพท์มือถือ 10 หลัก</Label>
+                          <Input
+                            value={sp.phone || ""}
+                            onChange={(e) => {
+                              const v = e.target.value.replace(/\D/g, "").slice(0, 10);
+                              let err = "";
+                              if (v.length === 10) {
+                                err = validateMobilePhone(v) ? "" : "เบอร์ต้องขึ้นต้นด้วย 06, 08 หรือ 09";
+                              } else if (v.length > 0) {
+                                err = `กรอกแล้ว ${v.length}/10 หลัก`;
+                              }
+                              handleUpdateAdditionalSpouse(spIdx, { phone: v, phoneError: err });
+                            }}
+                            inputMode="numeric"
+                            maxLength={10}
+                            placeholder="08XXXXXXXX"
+                            validationState={sp.phoneError ? "error" : (sp.phone || "").length === 10 ? "valid" : "idle"}
+                            className="h-8 text-xs font-mono"
+                          />
+                          {sp.phoneError && <p className="text-[10px] text-rose-600">{sp.phoneError}</p>}
+                        </div>
+
+                        <div className="space-y-1 sm:col-span-2">
+                          <Label className="text-xs">วัน/เดือน/ปี เกิด (วัน / เดือนไทย / ปี พ.ศ.)</Label>
+                          <div className="grid grid-cols-3 gap-2">
+                            <select
+                              value={sp.birthDay}
+                              onChange={(e) => handleUpdateAdditionalSpouse(spIdx, { birthDay: Number(e.target.value) })}
+                              className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                            >
+                              {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                                <option key={d} value={d}>{d}</option>
+                              ))}
+                            </select>
+                            <select
+                              value={sp.birthMonth}
+                              onChange={(e) => handleUpdateAdditionalSpouse(spIdx, { birthMonth: Number(e.target.value) })}
+                              className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                            >
+                              {THAI_MONTHS.map((m) => (
+                                <option key={m.value} value={m.value}>{m.label}</option>
+                              ))}
+                            </select>
+                            <select
+                              value={sp.birthYearBE}
+                              onChange={(e) => handleUpdateAdditionalSpouse(spIdx, { birthYearBE: Number(e.target.value) })}
+                              className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                            >
+                              {BE_YEARS.map((y) => (
+                                <option key={y} value={y}>{y}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs">อายุ (คำนวณอัตโนมัติ)</Label>
+                          <Input
+                            type="number"
+                            value={sp.age ?? 0}
+                            readOnly
+                            className="h-8 text-xs bg-slate-100 cursor-not-allowed font-bold"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs">สถานะการสมรส</Label>
+                          <select
+                            value={sp.isLegallyMarried ? "YES" : "NO"}
+                            onChange={(e) => handleUpdateAdditionalSpouse(spIdx, { isLegallyMarried: e.target.value === "YES" })}
+                            className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                          >
+                            <option value="YES">จดทะเบียนสมรสตามกฎหมายอิสลาม</option>
+                            <option value="NO">สมรสตามหลักศาสนา (ไม่ได้จดทะเบียน)</option>
+                          </select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between">
+                            <Label className="text-xs">สิทธิบำเหน็จตกทอด (%)</Label>
+                            <span className="text-[10px] text-purple-700 font-mono font-bold">
+                              {Number(sp.allocationPercentage || 0).toFixed(2)}%
+                            </span>
+                          </div>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            max="100"
+                            value={sp.allocationPercentage}
+                            onChange={(e) =>
+                              handleUpdateAdditionalSpouse(spIdx, {
+                                allocationPercentage: parseFloat(e.target.value) || 0,
+                              })
+                            }
+                            className="h-8 text-xs font-bold text-purple-700"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs">สถานะการมีชีวิต</Label>
+                          <select
+                            value={sp.isAlive ? "ALIVE" : "DECEASED"}
+                            onChange={(e) => handleUpdateAdditionalSpouse(spIdx, { isAlive: e.target.value === "ALIVE" })}
+                            className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                          >
+                            <option value="ALIVE">มีชีวิต</option>
+                            <option value="DECEASED">ถึงแก่กรรม</option>
+                          </select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs">ระดับการศึกษา</Label>
+                          <select
+                            value={sp.educationLevel || ""}
+                            onChange={(e) => handleUpdateAdditionalSpouse(spIdx, { educationLevel: e.target.value })}
+                            className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                          >
+                            <option value="">-- เลือกระดับการศึกษา --</option>
+                            {EDUCATION_OPTIONS.map((opt) => (
+                              <option key={opt} value={opt}>{opt}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs">อาชีพ</Label>
+                          <Input
+                            value={sp.occupation || ""}
+                            onChange={(e) => handleUpdateAdditionalSpouse(spIdx, { occupation: e.target.value })}
+                            placeholder="เช่น ค้าขาย, แม่บ้าน, ข้าราชการ"
+                            className="h-8 text-xs"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs">รายได้ต่อเดือน (บาท)</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            step={500}
+                            value={sp.monthlyIncome || ""}
+                            onChange={(e) =>
+                              handleUpdateAdditionalSpouse(spIdx, {
+                                monthlyIncome: Math.max(0, Number(e.target.value) || 0),
+                              })
+                            }
+                            placeholder="0"
+                            className="h-8 text-xs font-mono"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-3 space-y-1">
+                          <Label className="text-xs">ธนาคาร &amp; เลขที่บัญชีสำหรับรับเงิน (เฉพาะตัวเลข สูงสุด 15 หลัก)</Label>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <Input
+                              value={sp.bankName || ""}
+                              onChange={(e) => handleUpdateAdditionalSpouse(spIdx, { bankName: e.target.value })}
+                              placeholder="ธนาคาร เช่น กรุงไทย"
+                              className="h-8 text-xs"
+                            />
+                            <div className="sm:col-span-2 space-y-0.5">
+                              <Input
+                                value={sp.bankAccountNumber || ""}
+                                onChange={(e) => {
+                                  const v = e.target.value.replace(/\D/g, "").slice(0, 15);
+                                  handleUpdateAdditionalSpouse(spIdx, {
+                                    bankAccountNumber: v,
+                                    bankError: v.length > 0 && v.length < 10 ? `กรอกแล้ว ${v.length}/15 หลัก (ควรมี 10-15 หลัก)` : "",
+                                  });
+                                }}
+                                inputMode="numeric"
+                                maxLength={15}
+                                placeholder="เลขที่บัญชีธนาคาร (เฉพาะตัวเลข สูงสุด 15 หลัก)"
+                                className="h-8 text-xs font-mono"
+                              />
+                              {sp.bankError && <p className="text-[10px] text-amber-600">{sp.bankError}</p>}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Section 3: Children Information */}
@@ -2030,10 +2655,25 @@ export function FamilyTable() {
               onChange={setExtendedFamily}
               spouseName={
                 spouseData.hasSpouse && spouseData.firstName
-                  ? `${spouseData.title}${spouseData.firstName} ${spouseData.lastName}`.trim()
+                  ? [
+                      `${spouseData.title}${spouseData.firstName} ${spouseData.lastName}`.trim(),
+                      ...(isIslamicPolygamyCase
+                        ? additionalSpouses
+                            .filter((sp) => sp.firstName.trim())
+                            .map((sp) => `${sp.title}${sp.firstName} ${sp.lastName}`.trim())
+                        : []),
+                    ].join(", ")
                   : undefined
               }
-              spouseMonthlyIncome={spouseData.hasSpouse && spouseData.isAlive ? Number(spouseData.monthlyIncome || 0) : 0}
+              spouseMonthlyIncome={
+                (spouseData.hasSpouse && spouseData.isAlive ? Number(spouseData.monthlyIncome || 0) : 0) +
+                (isIslamicPolygamyCase
+                  ? additionalSpouses.reduce(
+                      (sum, sp) => sum + (sp.isAlive ? Number(sp.monthlyIncome || 0) : 0),
+                      0
+                    )
+                  : 0)
+              }
               childrenCount={childrenList.length}
               childrenTotalIncome={childrenList.reduce((sum, c) => sum + (c.isAlive ? Number(c.monthlyIncome || 0) : 0), 0)}
             />

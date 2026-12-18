@@ -1,9 +1,11 @@
+"use client";
+
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center rounded px-2 py-0.5 text-xs font-medium border transition-colors focus:outline-none focus:ring-1 focus:ring-ring",
+  "inline-flex items-center rounded px-2 py-0.5 text-xs font-medium border transition-colors focus:outline-none focus:ring-2 focus:ring-[#0f4c5c]/40",
   {
     variants: {
       variant: {
@@ -36,11 +38,35 @@ const badgeVariants = cva(
 
 export interface BadgeProps
   extends React.HTMLAttributes<HTMLDivElement>,
-    VariantProps<typeof badgeVariants> {}
+    VariantProps<typeof badgeVariants> {
+  /** Pass a value (e.g. count) to trigger a tactile bump animation whenever it changes */
+  bumpKey?: string | number;
+}
 
-function Badge({ className, variant, ...props }: BadgeProps) {
+function Badge({ className, variant, bumpKey, ...props }: BadgeProps) {
+  const [bumping, setBumping] = React.useState(false);
+  const prevKeyRef = React.useRef<string | number | undefined>(bumpKey);
+
+  React.useEffect(() => {
+    if (bumpKey === undefined) return;
+    if (prevKeyRef.current !== undefined && prevKeyRef.current !== bumpKey) {
+      setBumping(true);
+      const timer = window.setTimeout(() => setBumping(false), 380);
+      prevKeyRef.current = bumpKey;
+      return () => window.clearTimeout(timer);
+    }
+    prevKeyRef.current = bumpKey;
+  }, [bumpKey]);
+
   return (
-    <div className={cn(badgeVariants({ variant }), className)} {...props} />
+    <div
+      className={cn(
+        badgeVariants({ variant }),
+        bumping && "animate-badge-bump",
+        className
+      )}
+      {...props}
+    />
   );
 }
 

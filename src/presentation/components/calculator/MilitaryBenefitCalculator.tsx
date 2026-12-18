@@ -13,6 +13,7 @@ import { Badge } from "@/presentation/components/ui/badge";
 import { Input } from "@/presentation/components/ui/input";
 import { Label } from "@/presentation/components/ui/label";
 import { Progress } from "@/presentation/components/ui/progress";
+import { QuantityStepper } from "@/presentation/components/ui/quantity-stepper";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/presentation/components/ui/tabs";
 import { formatCurrency, withBasePath } from "@/presentation/lib/utils";
 import {
@@ -1514,37 +1515,34 @@ export function MilitaryBenefitCalculator() {
               />
               <div className="space-y-1.5">
                 <Label className="text-xs font-bold">เวลาราชการทวีคูณรวม</Label>
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-muted-foreground">ปี</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      value={multiplierYears}
-                      onChange={(e) => setMultiplierYears(Number(e.target.value))}
-                      className="text-xs h-9"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-muted-foreground">เดือน</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      value={multiplierMonths}
-                      onChange={(e) => setMultiplierMonths(Number(e.target.value))}
-                      className="text-xs h-9"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-muted-foreground">วัน</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      value={multiplierDays}
-                      onChange={(e) => setMultiplierDays(Number(e.target.value))}
-                      className="text-xs h-9"
-                    />
-                  </div>
+                <div className="flex flex-wrap gap-2">
+                  <QuantityStepper
+                    size="sm"
+                    value={multiplierYears}
+                    onChange={setMultiplierYears}
+                    min={0}
+                    max={50}
+                    unit="ปี"
+                    aria-label="เวลาราชการทวีคูณ (ปี)"
+                  />
+                  <QuantityStepper
+                    size="sm"
+                    value={multiplierMonths}
+                    onChange={setMultiplierMonths}
+                    min={0}
+                    max={11}
+                    unit="เดือน"
+                    aria-label="เวลาราชการทวีคูณ (เดือน)"
+                  />
+                  <QuantityStepper
+                    size="sm"
+                    value={multiplierDays}
+                    onChange={setMultiplierDays}
+                    min={0}
+                    max={30}
+                    unit="วัน"
+                    aria-label="เวลาราชการทวีคูณ (วัน)"
+                  />
                 </div>
               </div>
             </div>
@@ -2073,20 +2071,29 @@ export function MilitaryBenefitCalculator() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                 <div className="space-y-1.5">
                   <Label className="text-xs font-bold">จำนวนบุตรทั้งหมด (คน)</Label>
-                  <Input
-                    type="number"
+                  <QuantityStepper
                     value={childrenCount}
-                    onChange={(e) => setChildrenCount(Number(e.target.value))}
-                    className="text-xs"
+                    onChange={(next) => {
+                      setChildrenCount(next);
+                      if (studyingChildrenCount > next) {
+                        setStudyingChildrenCount(next);
+                      }
+                    }}
+                    min={0}
+                    max={20}
+                    unit="คน"
+                    aria-label="จำนวนบุตรทั้งหมด"
                   />
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs font-bold">จำนวนบุตรที่กำลังศึกษาอยู่ (คน)</Label>
-                  <Input
-                    type="number"
+                  <QuantityStepper
                     value={studyingChildrenCount}
-                    onChange={(e) => setStudyingChildrenCount(Number(e.target.value))}
-                    className="text-xs"
+                    onChange={setStudyingChildrenCount}
+                    min={0}
+                    max={Math.max(childrenCount, 20)}
+                    unit="คน"
+                    aria-label="จำนวนบุตรที่กำลังศึกษาอยู่"
                   />
                 </div>
               </div>

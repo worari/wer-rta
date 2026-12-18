@@ -18,6 +18,9 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { CopyButton } from "../ui/copy-button";
+import { HoldToConfirmButton } from "../ui/hold-to-confirm";
+import { PullToRefresh } from "../ui/pull-to-refresh";
 import {
     Dialog,
     DialogContent,
@@ -596,6 +599,11 @@ export function BenefitTrackingDashboard({
     ];
 
     return (
+        <PullToRefresh
+            onRefresh={async () => {
+                if (onRefresh) await onRefresh();
+            }}
+        >
         <div className="space-y-5">
             {feedbackMessage && (
                 <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center justify-between">
@@ -797,7 +805,10 @@ export function BenefitTrackingDashboard({
                                 return (
                                     <TableRow key={tracking.id}>
                                         <TableCell className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100">
-                                            {tracking.trackingNumber}
+                                            <div className="inline-flex items-center gap-1">
+                                                <span>{tracking.trackingNumber}</span>
+                                                <CopyButton value={tracking.trackingNumber} label="เลขติดตาม" size="xs" />
+                                            </div>
                                         </TableCell>
                                         <TableCell>
                                             <div className="space-y-0.5">
@@ -826,7 +837,7 @@ export function BenefitTrackingDashboard({
                                             </div>
                                         </TableCell>
                                         <TableCell className="text-center">
-                                            <Badge variant={statusInfo.variant} className="text-[11px] gap-1">
+                                            <Badge variant={statusInfo.variant} bumpKey={tracking.status} className="text-[11px] gap-1">
                                                 <StatusIcon className="h-3 w-3" />
                                                 {statusInfo.label}
                                             </Badge>
@@ -1305,8 +1316,13 @@ export function BenefitTrackingDashboard({
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setEditModalOpen(false)}>ยกเลิก</Button>
-                        <Button className="bg-blue-600 hover:bg-blue-700 text-white font-semibold" onClick={handleSubmitEdit} disabled={isProcessing}>
-                            {isProcessing ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
+                        <Button
+                            className="bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+                            onClick={handleSubmitEdit}
+                            loading={isProcessing}
+                            loadingText="กำลังบันทึก..."
+                        >
+                            บันทึกการแก้ไข
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -1333,9 +1349,17 @@ export function BenefitTrackingDashboard({
                     )}
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setDeleteConfirmOpen(false)}>ยกเลิก</Button>
-                        <Button variant="destructive" onClick={handleConfirmDelete} disabled={isProcessing}>
-                            {isProcessing ? "กำลังลบ..." : "ยืนยันลบรายการ"}
-                        </Button>
+                        <HoldToConfirmButton
+                            onConfirm={handleConfirmDelete}
+                            holdDurationMs={1100}
+                            holdingLabel="กดค้างเพื่อยืนยันลบ..."
+                            confirmedLabel="ลบรายการแล้ว"
+                            loading={isProcessing}
+                            size="sm"
+                        >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            กดค้างเพื่อลบรายการ
+                        </HoldToConfirmButton>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
@@ -1361,12 +1385,18 @@ export function BenefitTrackingDashboard({
                     )}
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setCancelConfirmOpen(false)}>ยกเลิก</Button>
-                        <Button className="bg-amber-600 hover:bg-amber-700 text-white font-semibold" onClick={handleConfirmCancel} disabled={isProcessing}>
-                            {isProcessing ? "กำลังยกเลิก..." : "ยืนยันยกเลิกรายการ"}
+                        <Button
+                            className="bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+                            onClick={handleConfirmCancel}
+                            loading={isProcessing}
+                            loadingText="กำลังยกเลิก..."
+                        >
+                            ยืนยันยกเลิกรายการ
                         </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
         </div>
+        </PullToRefresh>
     );
 }

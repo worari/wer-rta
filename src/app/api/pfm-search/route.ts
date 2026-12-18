@@ -1,56 +1,118 @@
 /**
  * API Route: /api/pfm-search
  *
- * Proxy สำหรับเชื่อมต่อกับระบบ PFM API (pfm.rta.mi.th) ฝั่ง Server
- * - ซ่อน API Key ไว้ใน server
- * - รองรับ 3 Endpoints ทางการของ PFM:
- *   1. GET /api/v1/external/personnel/national-id/{nationalId}
- *   2. GET /api/v1/external/units?limit=200
- *   3. GET /api/v1/external/units/{id}
- * - มี In-memory PFM Personnel Indexer สำหรับค้นหา "ชื่อ-นามสกุล"
- *   โดยดึงกำลังพลจริงจากทุกหน่วยปฏิบัติการของ PFM (29,482 นาย) มาทำ Index ในหน่วยความจำ
- *   ทำให้ค้นหา ชื่อ-นามสกุล ได้ข้อมูลจริงจาก PFM ทันที (Live Data 100%) โดยไม่ต้องใช้ Mock Data!
+ * High-speed Server Proxy for PFM API (https://pfm.rta.mi.th)
+ * - Uses PFM_API_KEY & PFM_BASE_URL from environment
+ * - Persistent globalThis cache (survives dev HMR reloads)
+ * - Sliding-window concurrency worker pool (45 concurrent workers)
+ * - Automatic non-blocking background index warm-up on `mode=units`
+ * - Deduplicates repeated personnelId entries & attaches guaranteed unique `recordKey`
+ * - Supports 3 official PFM External API endpoints:
+ *   1. GET /api/v1/external/units?limit=1000
+ *   2. GET /api/v1/external/units/{id}
+ *   3. GET /api/v1/external/personnel/national-id/{nationalId}
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import https from "https";
-import { authorizeRoles } from "@/infrastructure/auth/rbac-guard";
-import { Role } from "@/core/domain/value-objects/enums";
+import { getAuthenticatedUser } from "@/infrastructure/auth/rbac-guard";
+import {
+  dedupePfmResults,
+  normalizePfmNationalIdResponse,
+  normalizePfmUnitPersonnel,
+  searchPfmIndex,
+  type PfmNormalizedPersonnel,
+} from "@/core/use-cases/pfm/pfm-normalizer";
 
 export const dynamic = "force-dynamic";
 
-const PFM_BASE_URL = (process.env.PFM_BASE_URL ?? "https://pfm.rta.mi.th").replace(/\/$/, "");
 const UNIT_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
-const MAX_UNIT_DETAILS_CACHE = 100;
+const MAX_UNIT_DETAILS_CACHE = 800;
+const CACHE_TTL_UNITS_MS = 15 * 60 * 1000; // 15 minutes
+const CACHE_TTL_UNIT_MS = 20 * 60 * 1000; // 20 minutes
+const GLOBAL_INDEX_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const INDEX_WORKER_CONCURRENCY = 45;
+
+function getPfmBaseUrl(): string {
+  return (process.env.PFM_BASE_URL ?? "https://pfm.rta.mi.th").trim().replace(/\/$/, "");
+}
 
 function getPfmApiKey(): string | null {
   const key = process.env.PFM_API_KEY?.trim();
   return key ? key : null;
 }
 
+// ── Persistent Global Cache (survives Next.js dev HMR reloads) ───────────────
+interface PfmGlobalCacheState {
+  cachedUnits: { timestamp: number; data: any[] } | null;
+  unitDetailsCache: Map<string, { timestamp: number; data: any }>;
+  personnelIndex: PfmNormalizedPersonnel[];
+  indexTimestamp: number;
+  indexReady: boolean;
+  indexedUnits: number;
+  totalUnitsToIndex: number;
+  loadingPromise: Promise<PfmNormalizedPersonnel[]> | null;
+  keepAliveAgent: https.Agent;
+}
+
+const globalForPfm = globalThis as unknown as {
+  __werRtaPfmCache?: PfmGlobalCacheState;
+};
+
+function getCache(): PfmGlobalCacheState {
+  if (!globalForPfm.__werRtaPfmCache) {
+    globalForPfm.__werRtaPfmCache = {
+      cachedUnits: null,
+      unitDetailsCache: new Map(),
+      personnelIndex: [],
+      indexTimestamp: 0,
+      indexReady: false,
+      indexedUnits: 0,
+      totalUnitsToIndex: 0,
+      loadingPromise: null,
+      keepAliveAgent: new https.Agent({
+        keepAlive: true,
+        maxSockets: 64,
+        keepAliveMsecs: 15000,
+      }),
+    };
+  }
+  return globalForPfm.__werRtaPfmCache;
+}
+
+function setUnitDetailsCache(unitId: string, data: any, now: number) {
+  const cache = getCache().unitDetailsCache;
+  if (!cache.has(unitId) && cache.size >= MAX_UNIT_DETAILS_CACHE) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(unitId, { timestamp: now, data });
+}
+
 /**
  * Robust fetch helper to connect to PFM API
- * 1. Attempts standard PFM_BASE_URL (https://pfm.rta.mi.th)
- * 2. If ECONNREFUSED or internal network resolution error occurs,
- *    falls back to direct secure gateway IP (103.146.204.39) with servername: pfm.rta.mi.th
+ * 1. Standard HTTPS fetch to PFM_BASE_URL (https://pfm.rta.mi.th)
+ * 2. Fallback to direct RTA gateway IP (103.146.204.39) with TLS SNI
  */
-async function fetchFromPfm(endpointPath: string): Promise<any> {
+async function fetchFromPfm(endpointPath: string, timeoutMs = 7000): Promise<any> {
   const apiKey = getPfmApiKey();
   if (!apiKey) {
     throw new Error("PFM_API_KEY is not configured");
   }
 
+  const baseUrl = getPfmBaseUrl();
   const pfmHeaders = {
     "x-api-key": apiKey,
-    "Accept": "application/json",
-    "User-Agent": "wer-rta-benefit-system/1.0",
+    Accept: "application/json",
+    "User-Agent": "wer-rta-benefit-system/2.0",
   };
 
-  // 1. First attempt: standard HTTPS URL
   try {
-    const res = await fetch(`${PFM_BASE_URL}${endpointPath}`, {
+    const res = await fetch(`${baseUrl}${endpointPath}`, {
       headers: pfmHeaders,
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     if (res.ok) {
@@ -62,13 +124,19 @@ async function fetchFromPfm(endpointPath: string): Promise<any> {
     }
 
     const errJson = await res.json().catch(() => ({}));
-    return { success: false, error: errJson.error?.message || `PFM API status ${res.status}`, status: res.status };
+    return {
+      success: false,
+      error: errJson.error?.message || `PFM API status ${res.status}`,
+      status: res.status,
+    };
   } catch (err: any) {
-    // If connection refused, fall through to fallback gateway
-    console.warn(`[pfm-search] Standard fetch failed (${err?.message}), attempting direct gateway...`);
+    console.warn(
+      `[pfm-search] Standard fetch failed (${err?.message}), attempting direct gateway...`
+    );
   }
 
-  // 2. Fallback attempt: direct gateway IP with TLS SNI
+  // Fallback attempt: direct gateway IP with keep-alive agent + TLS SNI
+  const agent = getCache().keepAliveAgent;
   return new Promise((resolve, reject) => {
     const req = https.request(
       {
@@ -76,15 +144,16 @@ async function fetchFromPfm(endpointPath: string): Promise<any> {
         port: 443,
         path: endpointPath,
         method: "GET",
+        agent,
         headers: {
           Host: "pfm.rta.mi.th",
           "x-api-key": apiKey,
           Accept: "application/json",
-          "User-Agent": "wer-rta-benefit-system/1.0",
+          "User-Agent": "wer-rta-benefit-system/2.0",
         },
         rejectUnauthorized: false,
         servername: "pfm.rta.mi.th",
-        timeout: 10000,
+        timeout: timeoutMs + 2000,
       },
       (res) => {
         let data = "";
@@ -95,8 +164,7 @@ async function fetchFromPfm(endpointPath: string): Promise<any> {
               resolve({ success: false, notFound: true, status: 404 });
               return;
             }
-            const json = JSON.parse(data);
-            resolve(json);
+            resolve(JSON.parse(data));
           } catch {
             reject(new Error("Invalid JSON from PFM API"));
           }
@@ -113,139 +181,133 @@ async function fetchFromPfm(endpointPath: string): Promise<any> {
   });
 }
 
-export interface PfmIndexedSoldier {
-  personnelId: string;
-  transactionId?: string;
-  firstName: string;
-  lastName: string;
-  fullName: string;
-  rank: string;
-  rankAbbr: string;
-  slotType?: string;
-  slotTypeLabel?: string;
-  fieldPosition?: string;
-  fieldUnit: string;
-  normalUnit?: string;
-  orderName?: string;
-  orderNo?: string;
-  orderDate?: string;
-  assignedAt?: string;
-  citizenId?: string;
-  source: "pfm_live";
-}
-
-// ── In-Memory Cache ──────────────────────────────────────────────────────────
-let cachedUnits: { timestamp: number; data: any } | null = null;
-const CACHE_TTL_UNITS_MS = 15 * 60 * 1000; // 15 minutes
-
-const unitDetailsCache = new Map<string, { timestamp: number; data: any }>();
-const CACHE_TTL_UNIT_MS = 10 * 60 * 1000; // 10 minutes
-
-function setUnitDetailsCache(unitId: string, data: any, now: number) {
-  // Evict expired entries first
-  for (const [k, v] of unitDetailsCache.entries()) {
-    if (now - v.timestamp >= CACHE_TTL_UNIT_MS) {
-      unitDetailsCache.delete(k);
-    }
-  }
-  // Evict oldest entry if at capacity
-  if (!unitDetailsCache.has(unitId) && unitDetailsCache.size >= MAX_UNIT_DETAILS_CACHE) {
-    const oldestKey = unitDetailsCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      unitDetailsCache.delete(oldestKey);
-    }
-  }
-  unitDetailsCache.set(unitId, { timestamp: now, data });
-}
-
-let pfmGlobalPersonnelIndex: PfmIndexedSoldier[] | null = null;
-let pfmGlobalIndexLoadingPromise: Promise<PfmIndexedSoldier[]> | null = null;
-let pfmGlobalIndexTimestamp = 0;
-const GLOBAL_INDEX_TTL = 30 * 60 * 1000; // 30 minutes
-
-async function getPfmGlobalPersonnelIndex(): Promise<PfmIndexedSoldier[]> {
+async function fetchUnitsList(): Promise<{ items: any[]; cached: boolean }> {
+  const cache = getCache();
   const now = Date.now();
-  if (pfmGlobalPersonnelIndex && now - pfmGlobalIndexTimestamp < GLOBAL_INDEX_TTL) {
-    return pfmGlobalPersonnelIndex;
-  }
-  if (pfmGlobalIndexLoadingPromise) {
-    return pfmGlobalIndexLoadingPromise;
+  if (cache.cachedUnits && now - cache.cachedUnits.timestamp < CACHE_TTL_UNITS_MS) {
+    return { items: cache.cachedUnits.data, cached: true };
   }
 
-  pfmGlobalIndexLoadingPromise = (async () => {
+  const json = await fetchFromPfm("/api/v1/external/units?limit=1000", 8000);
+  if (!json?.success) {
+    throw new Error(json?.error || "ไม่สามารถดึงรายชื่อหน่วยจาก PFM API ได้");
+  }
+
+  const items: any[] = json.data?.items ?? [];
+  cache.cachedUnits = { timestamp: now, data: items };
+  return { items, cached: false };
+}
+
+/**
+ * Starts or returns the background global PFM personnel index build.
+ * Uses a sliding-window worker pool so slow units never stall faster requests.
+ */
+function ensurePfmGlobalIndexBuild(): Promise<PfmNormalizedPersonnel[]> {
+  const cache = getCache();
+  const now = Date.now();
+
+  if (
+    cache.indexReady &&
+    cache.personnelIndex.length > 0 &&
+    now - cache.indexTimestamp < GLOBAL_INDEX_TTL_MS
+  ) {
+    return Promise.resolve(cache.personnelIndex);
+  }
+
+  if (cache.loadingPromise) {
+    return cache.loadingPromise;
+  }
+
+  cache.loadingPromise = (async () => {
     try {
-      const json = await fetchFromPfm("/api/v1/external/units?limit=1000");
-      if (!json?.success) {
-        throw new Error("Failed to fetch units from PFM");
+      const { items: allUnits } = await fetchUnitsList();
+      const activeUnits = allUnits
+        .filter((u: any) => (u.personnelCount || 0) > 0)
+        // Prioritize larger units first so progressive searches hit most personnel quickly
+        .sort((a: any, b: any) => (b.personnelCount || 0) - (a.personnelCount || 0));
+
+      cache.totalUnitsToIndex = activeUnits.length;
+      cache.indexedUnits = 0;
+
+      const builtList: PfmNormalizedPersonnel[] = [];
+      // If we didn't have a ready index yet, expose live progressive array
+      if (!cache.indexReady) {
+        cache.personnelIndex = builtList;
       }
 
-      const units: any[] = (json.data?.items ?? []).filter((u: any) => (u.personnelCount || 0) > 0);
-      cachedUnits = { timestamp: now, data: json.data?.items ?? [] };
+      let cursor = 0;
 
-      const allSoldiers: PfmIndexedSoldier[] = [];
-      const batchSize = 25;
+      const runWorker = async () => {
+        while (cursor < activeUnits.length) {
+          const u = activeUnits[cursor++];
+          try {
+            const existing = cache.unitDetailsCache.get(u.id);
+            let unitData =
+              existing && Date.now() - existing.timestamp < CACHE_TTL_UNIT_MS
+                ? existing.data
+                : null;
 
-      for (let i = 0; i < units.length; i += batchSize) {
-        const batch = units.slice(i, i + batchSize);
-        await Promise.all(
-          batch.map(async (u) => {
-            try {
-              const uJson = await fetchFromPfm(`/api/v1/external/units/${u.id}`);
-              if (!uJson?.success) return;
-              const pList = uJson.data?.personnel ?? [];
-
-              for (const p of pList) {
-                const fn = p.firstName || (p.fullName ? p.fullName.split(" ")[0] : "");
-                const ln = p.lastName || (p.fullName ? p.fullName.split(" ").slice(1).join(" ") : "");
-                allSoldiers.push({
-                  personnelId: p.personnelId,
-                  transactionId: p.transactionId,
-                  firstName: fn,
-                  lastName: ln,
-                  fullName: p.fullName || `${fn} ${ln}`.trim(),
-                  rank: p.rank || "",
-                  rankAbbr: p.rank || "",
-                  slotType: p.slotType,
-                  slotTypeLabel: p.slotTypeLabel,
-                  fieldPosition: p.fieldPosition,
-                  fieldUnit: u.name,
-                  normalUnit: u.groupName,
-                  orderName: p.orderName,
-                  orderNo: p.orderNo,
-                  orderDate: p.orderDate,
-                  assignedAt: p.assignedAt,
-                  source: "pfm_live",
-                });
+            if (!unitData) {
+              const uJson = await fetchFromPfm(`/api/v1/external/units/${u.id}`, 6500);
+              if (uJson?.success && uJson.data) {
+                unitData = uJson.data;
+                setUnitDetailsCache(u.id, unitData, Date.now());
               }
-            } catch {
-              // Ignore single unit failure
             }
-          })
-        );
-      }
 
-      pfmGlobalPersonnelIndex = allSoldiers;
-      pfmGlobalIndexTimestamp = Date.now();
-      return allSoldiers;
+            if (unitData) {
+              const pList: any[] = unitData.personnel ?? [];
+              const unitMeta = {
+                id: u.id,
+                name: unitData.unit?.name || u.name,
+                groupName: unitData.unit?.groupName || u.groupName,
+              };
+              for (let idx = 0; idx < pList.length; idx++) {
+                builtList.push(normalizePfmUnitPersonnel(pList[idx], unitMeta, idx));
+              }
+            }
+          } catch {
+            // Skip single failing unit so the entire index still completes rapidly
+          } finally {
+            cache.indexedUnits += 1;
+          }
+        }
+      };
+
+      const workerCount = Math.min(INDEX_WORKER_CONCURRENCY, Math.max(1, activeUnits.length));
+      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+
+      cache.personnelIndex = builtList;
+      cache.indexTimestamp = Date.now();
+      cache.indexReady = true;
+      return builtList;
     } catch (err: any) {
       if (process.env.NODE_ENV !== "production") {
-        console.warn("[pfm-search] PFM server unreachable:", err?.message || err);
+        console.warn("[pfm-search] Background index failed:", err?.message || err);
       }
-      return pfmGlobalPersonnelIndex ?? [];
+      return cache.personnelIndex;
     } finally {
-      pfmGlobalIndexLoadingPromise = null;
+      cache.loadingPromise = null;
     }
   })();
 
-  return pfmGlobalIndexLoadingPromise;
+  return cache.loadingPromise;
 }
 
 export async function GET(req: NextRequest) {
-  const auth = await authorizeRoles(
-    [Role.SUPERADMIN, Role.ADMIN, Role.COMMANDER, Role.STAFF, Role.AUDITOR],
-    req
-  );
-  if (!auth.authorized) return auth.response!;
+  const startedAt = Date.now();
+
+  const user = await getAuthenticatedUser(req);
+  if (!user) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Unauthorized: กรุณาเข้าสู่ระบบก่อนค้นหาข้อมูลกำลังพล PFM",
+        code: "AUTH_REQUIRED",
+      },
+      { status: 401 }
+    );
+  }
 
   if (!getPfmApiKey()) {
     return NextResponse.json(
@@ -255,33 +317,55 @@ export async function GET(req: NextRequest) {
   }
 
   const { searchParams } = new URL(req.url);
-
-  const mode       = searchParams.get("mode") ?? "";
-  const unitId     = (searchParams.get("unitId")     ?? "").trim();
-  const nationalId = (searchParams.get("nationalId") ?? searchParams.get("citizenId") ?? "").trim().replace(/\D/g, "");
-  const firstName  = (searchParams.get("firstName")  ?? "").trim();
-  const lastName   = (searchParams.get("lastName")   ?? "").trim();
+  const mode = searchParams.get("mode") ?? "";
+  const unitId = (searchParams.get("unitId") ?? "").trim();
+  const nationalId = (searchParams.get("nationalId") ?? searchParams.get("citizenId") ?? "")
+    .trim()
+    .replace(/\D/g, "");
+  const firstName = (searchParams.get("firstName") ?? "").trim();
+  const lastName = (searchParams.get("lastName") ?? "").trim();
   const militaryId = (searchParams.get("militaryId") ?? "").trim();
-  const limit      = Math.min(100, Math.max(1, Number(searchParams.get("limit") ?? "50")));
+  const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit") ?? "50")));
 
-  // ── Mode 1: ดึงรายชื่อหน่วยทั้งหมด (Units list) ──────────────────────────
-  if (mode === "units") {
-    const now = Date.now();
-    if (cachedUnits && now - cachedUnits.timestamp < CACHE_TTL_UNITS_MS) {
-      return NextResponse.json({ success: true, data: cachedUnits.data, cached: true });
+  // ── Mode 0: Index status / manual pre-warm trigger ───────────────────────
+  if (mode === "status" || mode === "warm") {
+    const cache = getCache();
+    if (mode === "warm" && !cache.indexReady) {
+      void ensurePfmGlobalIndexBuild();
     }
+    return NextResponse.json({
+      success: true,
+      indexing: {
+        ready: cache.indexReady,
+        indexedUnits: cache.indexedUnits,
+        totalUnits: cache.totalUnitsToIndex,
+        totalIndexed: cache.personnelIndex.length,
+      },
+      latencyMs: Date.now() - startedAt,
+    });
+  }
 
+  // ── Mode 1: ดึงรายชื่อหน่วยทั้งหมด (Units list) + Pre-warm index เบื้องหลัง ─
+  if (mode === "units") {
     try {
-      const json = await fetchFromPfm("/api/v1/external/units?limit=1000");
-      if (!json?.success) {
-        return NextResponse.json(
-          { success: false, error: json?.error || "PFM API error" },
-          { status: json?.status || 502 }
-        );
-      }
+      const { items, cached } = await fetchUnitsList();
+      // Kick off non-blocking background warm-up so name searches are instant!
+      void ensurePfmGlobalIndexBuild();
 
-      cachedUnits = { timestamp: now, data: json.data?.items ?? [] };
-      return NextResponse.json({ success: true, data: cachedUnits.data, live: true });
+      const cache = getCache();
+      return NextResponse.json({
+        success: true,
+        data: items,
+        cached,
+        live: true,
+        indexing: {
+          ready: cache.indexReady,
+          indexedUnits: cache.indexedUnits,
+          totalUnits: cache.totalUnitsToIndex,
+          totalIndexed: cache.personnelIndex.length,
+        },
+        latencyMs: Date.now() - startedAt,
+      });
     } catch (err: any) {
       return NextResponse.json(
         { success: false, error: err.message || "ไม่สามารถเชื่อมต่อ PFM API Units ได้" },
@@ -304,7 +388,12 @@ export async function GET(req: NextRequest) {
 
       if (json?.notFound || json?.status === 404) {
         return NextResponse.json(
-          { success: false, notFound: true, error: "ไม่พบข้อมูลกำลังพลที่มีเลขบัตรประชาชนนี้ในระบบ PFM" },
+          {
+            success: false,
+            notFound: true,
+            error: "ไม่พบข้อมูลกำลังพลที่มีเลขบัตรประชาชนนี้ในระบบ PFM",
+            latencyMs: Date.now() - startedAt,
+          },
           { status: 404 }
         );
       }
@@ -316,7 +405,16 @@ export async function GET(req: NextRequest) {
         );
       }
 
-      return NextResponse.json({ success: true, data: json.data, live: true });
+      const normalized = normalizePfmNationalIdResponse(json.data, nationalId);
+      const { _fn, _ln, _full, _mil, ...publicItem } = normalized;
+
+      return NextResponse.json({
+        success: true,
+        data: publicItem,
+        raw: json.data,
+        live: true,
+        latencyMs: Date.now() - startedAt,
+      });
     } catch (err: any) {
       return NextResponse.json(
         { success: false, error: err.message || "ไม่สามารถเชื่อมต่อ PFM API ได้" },
@@ -335,11 +433,15 @@ export async function GET(req: NextRequest) {
     }
 
     try {
+      const cache = getCache();
       let unitData: any = null;
+      let fromCache = false;
       const now = Date.now();
-      const cached = unitDetailsCache.get(unitId);
+      const cached = cache.unitDetailsCache.get(unitId);
+
       if (cached && now - cached.timestamp < CACHE_TTL_UNIT_MS) {
         unitData = cached.data;
+        fromCache = true;
       } else {
         const json = await fetchFromPfm(`/api/v1/external/units/${unitId}`);
         if (!json?.success) {
@@ -348,55 +450,42 @@ export async function GET(req: NextRequest) {
             { status: json?.status || 502 }
           );
         }
-
         unitData = json.data;
         setUnitDetailsCache(unitId, unitData, now);
       }
 
-      let personnelList: any[] = unitData.personnel ?? [];
       const unitInfo = unitData.unit ?? {};
+      const rawPersonnel: any[] = unitData.personnel ?? [];
+      let normalized = rawPersonnel.map((p, idx) =>
+        normalizePfmUnitPersonnel(p, { id: unitId, name: unitInfo.name, groupName: unitInfo.groupName }, idx)
+      );
 
-      // กรองตามชื่อหรือนามสกุลถ้ามีการระบุ
+      // Deduplicate within unit while preserving distinct transactions
+      normalized = dedupePfmResults(normalized, false);
+
       if (firstName || lastName) {
         const fnLower = firstName.toLowerCase();
         const lnLower = lastName.toLowerCase();
-        personnelList = personnelList.filter((p: any) => {
-          const matchFn = !fnLower || (p.firstName && p.firstName.toLowerCase().includes(fnLower)) || (p.fullName && p.fullName.toLowerCase().includes(fnLower));
-          const matchLn = !lnLower || (p.lastName && p.lastName.toLowerCase().includes(lnLower)) || (p.fullName && p.fullName.toLowerCase().includes(lnLower));
+        normalized = normalized.filter((p) => {
+          const matchFn = !fnLower || p._fn!.includes(fnLower) || p._full!.includes(fnLower);
+          const matchLn = !lnLower || p._ln!.includes(lnLower) || p._full!.includes(lnLower);
           return matchFn && matchLn;
         });
       }
 
-      // Map to standard personnel format for front-end
-      const mapped = personnelList.map((p: any) => ({
-        personnelId: p.personnelId,
-        transactionId: p.transactionId,
-        firstName: p.firstName || (p.fullName ? p.fullName.split(" ")[0] : ""),
-        lastName: p.lastName || (p.fullName ? p.fullName.split(" ").slice(1).join(" ") : ""),
-        fullName: p.fullName,
-        rank: p.rank,
-        rankAbbr: p.rank,
-        slotType: p.slotType,
-        slotTypeLabel: p.slotTypeLabel,
-        fieldPosition: p.fieldPosition,
-        fieldUnit: unitInfo.name,
-        normalUnit: unitInfo.groupName,
-        orderName: p.orderName,
-        orderNo: p.orderNo,
-        orderDate: p.orderDate,
-        assignedAt: p.assignedAt,
-        source: "pfm_live",
-      }));
+      const publicItems = normalized.map(({ _fn, _ln, _full, _mil, ...rest }) => rest);
 
       return NextResponse.json({
         success: true,
         data: {
           unit: unitInfo,
           slotSummary: unitData.slotSummary,
-          items: mapped,
-          total: mapped.length,
+          items: publicItems,
+          total: publicItems.length,
         },
+        cached: fromCache,
         live: true,
+        latencyMs: Date.now() - startedAt,
       });
     } catch (err: any) {
       return NextResponse.json(
@@ -409,26 +498,46 @@ export async function GET(req: NextRequest) {
   // ── Mode 4: ค้นหาด้วย ชื่อ / นามสกุล จากระบบ PFM จริงทั่วทั้งกองทัพ ─────────
   if (firstName || lastName || militaryId) {
     try {
-      const soldiers = await getPfmGlobalPersonnelIndex();
-      const fnLower  = firstName.toLowerCase();
-      const lnLower  = lastName.toLowerCase();
-      const milLower = militaryId.toLowerCase();
+      const cache = getCache();
+      const buildPromise = ensurePfmGlobalIndexBuild();
 
-      const matched = soldiers.filter((p) => {
-        const matchFirst = !fnLower || p.firstName.toLowerCase().includes(fnLower) || p.fullName.toLowerCase().includes(fnLower);
-        const matchLast  = !lnLower || p.lastName.toLowerCase().includes(lnLower) || p.fullName.toLowerCase().includes(lnLower);
-        const matchMil   = !milLower || (p.personnelId && p.personnelId.toLowerCase().includes(milLower));
-        return matchFirst && matchLast && matchMil;
+      // If index isn't ready yet, wait up to 4.5s for full completion, otherwise return progressive matches immediately!
+      if (!cache.indexReady) {
+        await Promise.race([
+          buildPromise,
+          new Promise<void>((resolve) => setTimeout(resolve, 4500)),
+        ]);
+      } else {
+        await buildPromise;
+      }
+
+      const { items, total } = searchPfmIndex(cache.personnelIndex, {
+        firstName,
+        lastName,
+        militaryId,
+        limit,
       });
+
+      const warning = !cache.indexReady
+        ? `กำลังดึงดัชนีกำลังพล PFM เพิ่มเติมเบื้องหลัง (${cache.indexedUnits}/${cache.totalUnitsToIndex} หน่วย • ${cache.personnelIndex.length.toLocaleString("th-TH")} นาย) — กดค้นหาอีกครั้งในอีกสักครู่เพื่อผลครบ 100%`
+        : undefined;
 
       return NextResponse.json({
         success: true,
         data: {
-          items: matched.slice(0, limit),
-          total: matched.length,
+          items,
+          total,
         },
         live: true,
-        totalIndexed: soldiers.length,
+        warning,
+        totalIndexed: cache.personnelIndex.length,
+        indexing: {
+          ready: cache.indexReady,
+          indexedUnits: cache.indexedUnits,
+          totalUnits: cache.totalUnitsToIndex,
+          totalIndexed: cache.personnelIndex.length,
+        },
+        latencyMs: Date.now() - startedAt,
       });
     } catch (err: any) {
       return NextResponse.json(

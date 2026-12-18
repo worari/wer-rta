@@ -6,9 +6,12 @@ import { authorizeRoles } from "@/infrastructure/auth/rbac-guard";
 import { FamilyValidation } from "@/core/validation/FamilyValidation";
 import { SpouseFormState, ChildFormState } from "@/core/validation/FamilyValidation";
 import {
+  AdditionalSpouseRecord,
   ExtendedFamilyProfile,
   ExtendedFamilyMember,
   HousePhotoItem,
+  MAX_HOUSE_PHOTOS,
+  MAX_ISLAMIC_SPOUSES,
   parseExtendedFamilyJson,
 } from "@/core/domain/entities/ExtendedFamily";
 
@@ -36,6 +39,35 @@ function sanitizeMember(m: any, defaultRelation: ExtendedFamilyMember["relation"
   };
 }
 
+function sanitizeAdditionalSpouse(raw: any, idx: number): AdditionalSpouseRecord | null {
+  if (!raw || typeof raw !== "object") return null;
+  const firstName = String(raw.firstName ?? "").trim();
+  const lastName = String(raw.lastName ?? "").trim();
+  if (!firstName && !lastName) return null;
+  return {
+    id: String(raw.id || `spouse-${idx + 2}-${Date.now()}`),
+    spouseOrder: idx + 2,
+    nationalId: String(raw.nationalId ?? "").replace(/\D/g, "").slice(0, 13),
+    title: String(raw.title ?? "นาง").trim() || "นาง",
+    firstName,
+    lastName,
+    dateOfBirth: raw.dateOfBirth ? String(raw.dateOfBirth).trim() : undefined,
+    age: raw.age !== undefined && raw.age !== "" ? Math.max(0, Number(raw.age) || 0) : undefined,
+    isAlive: raw.isAlive !== false,
+    isLegallyMarried: raw.isLegallyMarried !== false,
+    marriageCertNumber: String(raw.marriageCertNumber ?? "").trim(),
+    educationLevel: String(raw.educationLevel ?? "").trim(),
+    occupation: String(raw.occupation ?? "").trim(),
+    monthlyIncome: Math.max(0, Number(raw.monthlyIncome ?? 0) || 0),
+    phone: String(raw.phone ?? "").replace(/\D/g, "").slice(0, 10),
+    address: String(raw.address ?? "").trim(),
+    bankName: String(raw.bankName ?? "กรุงไทย").trim(),
+    bankAccountNumber: String(raw.bankAccountNumber ?? "").replace(/\D/g, "").slice(0, 15),
+    hasPensionRights: raw.hasPensionRights !== false,
+    allocationPercentage: Math.min(100, Math.max(0, Number(Number(raw.allocationPercentage ?? 0).toFixed(2)) || 0)),
+  };
+}
+
 function sanitizeExtendedFamily(raw: any): ExtendedFamilyProfile {
   const father = sanitizeMember(raw?.father, "FATHER", 2);
   const mother = sanitizeMember(raw?.mother, "MOTHER", 2);
@@ -50,7 +82,7 @@ function sanitizeExtendedFamily(raw: any): ExtendedFamilyProfile {
 
   const housePhotos: HousePhotoItem[] = Array.isArray(raw?.housePhotos)
     ? raw.housePhotos
-        .slice(0, 3)
+        .slice(0, MAX_HOUSE_PHOTOS)
         .filter((p: any) => p && typeof p.url === "string" && (p.url.startsWith("data:image/") || p.url.startsWith("https://") || p.url.startsWith("/")))
         .map((p: any, idx: number) => ({
           id: String(p.id || `photo-${idx + 1}`),
@@ -68,6 +100,15 @@ function sanitizeExtendedFamily(raw: any): ExtendedFamilyProfile {
       }
     : {};
 
+  const isIslamicPolygamyCase = Boolean(raw?.isIslamicPolygamyCase);
+  const additionalSpouses: AdditionalSpouseRecord[] =
+    isIslamicPolygamyCase && Array.isArray(raw?.additionalSpouses)
+      ? raw.additionalSpouses
+          .slice(0, MAX_ISLAMIC_SPOUSES - 1)
+          .map((sp: any, idx: number) => sanitizeAdditionalSpouse(sp, idx))
+          .filter((sp: AdditionalSpouseRecord | null): sp is AdditionalSpouseRecord => sp !== null)
+      : [];
+
   const childrenExtra = Array.isArray(raw?.childrenExtra)
     ? raw.childrenExtra.map((ce: any) => ({
         occupation: String(ce?.occupation ?? "").trim(),
@@ -81,6 +122,8 @@ function sanitizeExtendedFamily(raw: any): ExtendedFamilyProfile {
     mother,
     siblings,
     spouseExtra,
+    isIslamicPolygamyCase: isIslamicPolygamyCase || additionalSpouses.length > 0,
+    additionalSpouses,
     childrenExtra,
     housingStatus,
     housingConditionNote: String(raw?.housingConditionNote ?? "").trim(),
@@ -137,9 +180,36 @@ export async function PUT(
 
     // Validate family data using FamilyValidation
     const validationResult = FamilyValidation.validateAllFamily(body.spouse as SpouseFormState, body.children as ChildFormState[]);
-    if (!validationResult.isValid) {
+    const extraSpouseErrors: string[] = [];
+    if (body.extendedFamily?.isIslamicPolygamyCase && Array.isArray(body.extendedFamily?.additionalSpouses)) {
+      body.extendedFamily.additionalSpouses.slice(0, MAX_ISLAMIC_SPOUSES - 1).forEach((sp: any, idx: number) => {
+        const res = FamilyValidation.validateSpouse(
+          {
+            hasSpouse: true,
+            nationalId: String(sp.nationalId ?? "").replace(/\D/g, ""),
+            title: String(sp.title ?? ""),
+            firstName: String(sp.firstName ?? ""),
+            lastName: String(sp.lastName ?? ""),
+            dateOfBirth: String(sp.dateOfBirth ?? ""),
+            age: Number(sp.age ?? 0),
+            isAlive: sp.isAlive !== false,
+            isLegallyMarried: sp.isLegallyMarried !== false,
+            marriageCertNumber: String(sp.marriageCertNumber ?? ""),
+            phone: String(sp.phone ?? "").replace(/\D/g, ""),
+            address: String(sp.address ?? ""),
+            bankName: String(sp.bankName ?? ""),
+            bankAccountNumber: String(sp.bankAccountNumber ?? "").replace(/\D/g, ""),
+            hasPensionRights: sp.hasPensionRights !== false,
+            allocationPercentage: Number(sp.allocationPercentage ?? 0),
+          },
+          idx + 1
+        );
+        extraSpouseErrors.push(...res.errors);
+      });
+    }
+    if (!validationResult.isValid || extraSpouseErrors.length > 0) {
       return NextResponse.json(
-        { success: false, error: validationResult.errors.join(", ") },
+        { success: false, error: [...validationResult.errors, ...extraSpouseErrors].join(", ") },
         { status: 400 }
       );
     }
@@ -231,6 +301,8 @@ export async function PUT(
       resourceId: existing.militaryId,
       details: {
         spouse: body.spouse ? `${body.spouse.firstName} ${body.spouse.lastName}` : "None",
+        isIslamicPolygamyCase: Boolean(parsedExtended.isIslamicPolygamyCase),
+        additionalSpousesCount: parsedExtended.additionalSpouses?.length ?? 0,
         childrenCount: body.children?.length ?? 0,
         hasFather: !!parsedExtended.father,
         hasMother: !!parsedExtended.mother,

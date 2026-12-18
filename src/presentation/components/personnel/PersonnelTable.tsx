@@ -7,6 +7,13 @@ import { Button } from "@/presentation/components/ui/button";
 import { Badge } from "@/presentation/components/ui/badge";
 import { Input } from "@/presentation/components/ui/input";
 import { Label } from "@/presentation/components/ui/label";
+import { TableSkeleton } from "@/presentation/components/ui/skeleton";
+import { CopyButton } from "@/presentation/components/ui/copy-button";
+import { HoldToConfirmButton } from "@/presentation/components/ui/hold-to-confirm";
+import { PullToRefresh } from "@/presentation/components/ui/pull-to-refresh";
+import { SwipeActionItem } from "@/presentation/components/ui/swipe-action-item";
+import { executeWithUndo } from "@/presentation/lib/undo-toast";
+import { toast } from "sonner";
 import {
   Table,
   TableHeader,
@@ -77,6 +84,7 @@ import {
   formatSalaryStep,
 } from "@/presentation/lib/salary-scale";
 import { calculateServiceTime, formatThaiBE, toThaiDateParts } from "@/presentation/lib/military-date-utils";
+import { normalizePfmDateToIso } from "@/core/use-cases/pfm/pfm-normalizer";
 
 // ── Default Military Presets for Autocomplete ──
 const DEFAULT_NORMAL_POSITIONS = [
@@ -388,28 +396,36 @@ export function PersonnelTable() {
   const [pfmUnitsLoading,    setPfmUnitsLoading]    = useState(false);
   const [pfmSearchLoading,   setPfmSearchLoading]   = useState(false);
   const [pfmSearchResults,   setPfmSearchResults]   = useState<Array<{
-    militaryId?: string;
-    rank?:       string;
-    rankAbbr?:   string;
-    firstName:   string;
-    lastName:    string;
-    fullName?:   string;
-    normalUnit?: string;
-    fieldUnit?:  string;
+    recordKey?:     string;
+    personnelId?:   string;
+    transactionId?: string;
+    militaryId?:    string;
+    rank?:          string;
+    rankAbbr?:      string;
+    firstName:      string;
+    lastName:       string;
+    fullName?:      string;
+    normalUnit?:    string;
+    fieldUnit?:     string;
     fieldPosition?: string;
-    citizenId?:  string;
-    dateOfBirth?: string;
-    age?:        number;
-    orderNo?:    string;
-    orderName?:  string;
-    orderDate?:  string;
-    slotType?:   string;
-    source?:     string;
+    citizenId?:     string;
+    dateOfBirth?:   string;
+    age?:           number;
+    orderNo?:       string;
+    orderName?:     string;
+    orderDate?:     string;
+    slotType?:      string;
+    slotTypeLabel?: string;
+    remarks?:       string;
+    source?:        string;
   }>>([]);
   const [pfmSearchError,    setPfmSearchError]    = useState<string | null>(null);
   const [pfmSearchWarning,  setPfmSearchWarning]  = useState<string | null>(null);
   const [pfmSearchDone,     setPfmSearchDone]     = useState(false);
   const [pfmDirectSavingId, setPfmDirectSavingId] = useState<string | null>(null);
+  const [pfmLatencyMs,      setPfmLatencyMs]      = useState<number | null>(null);
+  const [pfmTotalMatched,   setPfmTotalMatched]   = useState<number>(0);
+  const [pfmResultFilter,   setPfmResultFilter]   = useState<string>("");
 
   // ── PFM Unit Search Autocomplete State ──
   const [pfmUnitSearchText,   setPfmUnitSearchText]   = useState("");
@@ -877,29 +893,33 @@ export function PersonnelTable() {
     setPfmSearchDone(false);
   };
 
-  // Helper to parse Thai rank into enum code + abbreviation
+  // Helper to parse Thai rank into enum code + abbreviation (handles ว่าที่, หญิง, (พ) variants)
   const parseRankFromThai = (rankStr: string) => {
-    const clean = (rankStr || "").trim();
-    if (clean.includes("พล.อ.") || clean === "พลเอก") return { code: "GENERAL", abbr: "พล.อ." };
-    if (clean.includes("พล.ท.") || clean === "พลโท") return { code: "LIEUTENANT_GENERAL", abbr: "พล.ท." };
-    if (clean.includes("พล.ต.") || clean === "พลตรี") return { code: "MAJOR_GENERAL", abbr: "พล.ต." };
-    if (clean.includes("พ.อ.(พิเศษ)") || clean.includes("พ.อ.พิเศษ") || clean.includes("พ.อ.(พ)") || clean === "พันเอกพิเศษ") return { code: "COLONEL_SPECIAL", abbr: "พ.อ.(พิเศษ)" };
-    if (clean.includes("พ.อ.") || clean === "พันเอก") return { code: "COLONEL", abbr: "พ.อ." };
-    if (clean.includes("พ.ท.") || clean === "พันโท") return { code: "LIEUTENANT_COLONEL", abbr: "พ.ท." };
-    if (clean.includes("พ.ต.") || clean === "พันตรี") return { code: "MAJOR", abbr: "พ.ต." };
-    if (clean.includes("ร.อ.") || clean === "ร้อยเอก") return { code: "CAPTAIN", abbr: "ร.อ." };
-    if (clean.includes("ร.ท.") || clean === "ร้อยโท") return { code: "FIRST_LIEUTENANT", abbr: "ร.ท." };
-    if (clean.includes("ร.ต.") || clean === "ร้อยตรี") return { code: "SECOND_LIEUTENANT", abbr: "ร.ต." };
-    if (clean.includes("จ.ส.อ") || clean === "จ่าสิบเอก") return { code: "MASTER_SERGEANT_1ST", abbr: "จ.ส.อ." };
-    if (clean.includes("จ.ส.ท") || clean === "จ่าสิบโท") return { code: "MASTER_SERGEANT_2ND", abbr: "จ.ส.ท." };
-    if (clean.includes("จ.ส.ต") || clean === "จ่าสิบตรี") return { code: "MASTER_SERGEANT_3RD", abbr: "จ.ส.ต." };
-    if (clean.includes("ส.อ") || clean === "สิบเอก") return { code: "SERGEANT", abbr: "ส.อ." };
-    if (clean.includes("ส.ท") || clean === "สิบโท") return { code: "CORPORAL", abbr: "ส.ท." };
-    if (clean.includes("ส.ต") || clean === "สิบตรี") return { code: "LANCE_CORPORAL", abbr: "ส.ต." };
-    if (clean.includes("พลทหาร") || clean.includes("พลฯ") || clean === "พล") return { code: "PRIVATE", abbr: "พลทหาร" };
-    if (clean.includes("อส.ทพ") || clean.includes("ทหารพราน")) return { code: "VOLUNTEER_RANGER", abbr: "อส.ทพ." };
-    if (clean.includes("พล.อส")) return { code: "VOLUNTEER_RANGER", abbr: "พล.อส." };
-    return { code: "PRIVATE", abbr: clean || "พลทหาร" };
+    const raw = (rankStr || "").trim();
+    const clean = raw
+      .replace(/^ว่าที่\s*/g, "")
+      .replace(/\s*หญิง$/g, "")
+      .trim();
+    if (clean.includes("พล.อ.") || clean === "พลเอก") return { code: "GENERAL", abbr: raw || "พล.อ." };
+    if (clean.includes("พล.ท.") || clean === "พลโท") return { code: "LIEUTENANT_GENERAL", abbr: raw || "พล.ท." };
+    if (clean.includes("พล.ต.") || clean === "พลตรี") return { code: "MAJOR_GENERAL", abbr: raw || "พล.ต." };
+    if (clean.includes("พ.อ.(พิเศษ)") || clean.includes("พ.อ.พิเศษ") || clean.includes("พ.อ.(พ)") || clean === "พันเอกพิเศษ") return { code: "COLONEL_SPECIAL", abbr: raw || "พ.อ.(พิเศษ)" };
+    if (clean.includes("พ.อ.") || clean === "พันเอก") return { code: "COLONEL", abbr: raw || "พ.อ." };
+    if (clean.includes("พ.ท.") || clean === "พันโท") return { code: "LIEUTENANT_COLONEL", abbr: raw || "พ.ท." };
+    if (clean.includes("พ.ต.") || clean === "พันตรี") return { code: "MAJOR", abbr: raw || "พ.ต." };
+    if (clean.includes("ร.อ.") || clean === "ร้อยเอก") return { code: "CAPTAIN", abbr: raw || "ร.อ." };
+    if (clean.includes("ร.ท.") || clean === "ร้อยโท") return { code: "FIRST_LIEUTENANT", abbr: raw || "ร.ท." };
+    if (clean.includes("ร.ต.") || clean === "ร้อยตรี") return { code: "SECOND_LIEUTENANT", abbr: raw || "ร.ต." };
+    if (clean.includes("จ.ส.อ") || clean === "จ่าสิบเอก") return { code: "MASTER_SERGEANT_1ST", abbr: raw || "จ.ส.อ." };
+    if (clean.includes("จ.ส.ท") || clean === "จ่าสิบโท") return { code: "MASTER_SERGEANT_2ND", abbr: raw || "จ.ส.ท." };
+    if (clean.includes("จ.ส.ต") || clean === "จ่าสิบตรี") return { code: "MASTER_SERGEANT_3RD", abbr: raw || "จ.ส.ต." };
+    if (clean.includes("ส.อ") || clean === "สิบเอก") return { code: "SERGEANT", abbr: raw || "ส.อ." };
+    if (clean.includes("ส.ท") || clean === "สิบโท") return { code: "CORPORAL", abbr: raw || "ส.ท." };
+    if (clean.includes("ส.ต") || clean === "สิบตรี") return { code: "LANCE_CORPORAL", abbr: raw || "ส.ต." };
+    if (clean.includes("พลทหาร") || clean.includes("พลฯ") || clean === "พล") return { code: "PRIVATE", abbr: raw || "พลทหาร" };
+    if (clean.includes("อส.ทพ") || clean.includes("ทหารพราน") || clean.includes("อส.")) return { code: "VOLUNTEER_RANGER", abbr: raw || "อส.ทพ." };
+    if (clean.includes("พล.อส")) return { code: "VOLUNTEER_RANGER", abbr: raw || "พล.อส." };
+    return { code: "PRIVATE", abbr: raw || "พลทหาร" };
   };
 
   // Fetch PFM units list when needed
@@ -946,6 +966,8 @@ export function PersonnelTable() {
     setPfmSearchError(null);
     setPfmSearchWarning(null);
     setPfmSearchDone(false);
+    setPfmResultFilter("");
+    setPfmLatencyMs(null);
 
     if (pfmSearchMode === "nationalId") {
       const cleanId = pfmSearchNationalId.trim().replace(/\D/g, "");
@@ -957,23 +979,35 @@ export function PersonnelTable() {
       try {
         const res = await fetch(getApiUrl(`/api/pfm-search?nationalId=${cleanId}`));
         const json = await res.json();
+        if (typeof json.latencyMs === "number") setPfmLatencyMs(json.latencyMs);
         if (json.success && json.data) {
           const d = json.data;
           const mappedItem = {
+            recordKey: d.recordKey || `nat-${cleanId}`,
+            personnelId: d.personnelId || cleanId,
+            transactionId: d.transactionId,
             firstName: d.firstName || "",
             lastName: d.lastName || "",
             fullName: d.fullName || `${d.firstName || ""} ${d.lastName || ""}`.trim(),
             rank: d.rank || "",
-            rankAbbr: d.rank || "",
+            rankAbbr: d.rankAbbr || d.rank || "",
             citizenId: cleanId,
             militaryId: d.militaryId || "",
-            normalUnit: d.unit || d.normalUnit || "",
+            normalUnit: d.normalUnit || d.unit || "",
             fieldUnit: d.fieldUnit || "",
-            fieldPosition: d.position || d.fieldPosition || "",
+            fieldPosition: d.fieldPosition || d.position || "",
+            slotType: d.slotType,
+            slotTypeLabel: d.slotTypeLabel,
+            orderName: d.orderName,
+            orderNo: d.orderNo,
+            orderDate: d.orderDate,
             dateOfBirth: d.dateOfBirth || d.birthDate || "",
+            age: d.age,
+            remarks: d.remarks,
             source: "pfm_live",
           };
           setPfmSearchResults([mappedItem]);
+          setPfmTotalMatched(1);
           setPfmSearchDone(true);
         } else if (json.notFound) {
           setPfmSearchError("ไม่พบข้อมูลกำลังพลที่มีเลขบัตรประชาชนนี้ในระบบ PFM");
@@ -1001,8 +1035,10 @@ export function PersonnelTable() {
         if (pfmSearchLastName.trim())  qs.set("lastName",  pfmSearchLastName.trim());
         const res = await fetch(getApiUrl(`/api/pfm-search?${qs.toString()}`));
         const json = await res.json();
+        if (typeof json.latencyMs === "number") setPfmLatencyMs(json.latencyMs);
         if (json.success && json.data?.items) {
           setPfmSearchResults(json.data.items);
+          setPfmTotalMatched(json.data.total ?? json.data.items.length);
           setPfmSearchDone(true);
         } else {
           setPfmSearchError(json.error || "ไม่สามารถดึงข้อมูลกำลังพลในหน่วยได้");
@@ -1027,9 +1063,12 @@ export function PersonnelTable() {
       if (pfmSearchLastName.trim())  qs.set("lastName",  pfmSearchLastName.trim());
       const res = await fetch(getApiUrl(`/api/pfm-search?${qs.toString()}`));
       const json = await res.json();
+      if (typeof json.latencyMs === "number") setPfmLatencyMs(json.latencyMs);
       if (json.success) {
         const items = json.data?.items ?? json.data ?? [];
-        setPfmSearchResults(Array.isArray(items) ? items : []);
+        const arr = Array.isArray(items) ? items : [];
+        setPfmSearchResults(arr);
+        setPfmTotalMatched(json.data?.total ?? arr.length);
         if (json.warning) setPfmSearchWarning(json.warning);
         setPfmSearchDone(true);
       } else {
@@ -1132,20 +1171,15 @@ export function PersonnelTable() {
     }
     setNewFieldDutyOrderIssuer(p.orderName || "ศูนย์ปฏิบัติการกองทัพบก (ศปก.ทบ.)");
 
-    if (p.orderDate) {
-      let dateStr = p.orderDate;
-      const parts = dateStr.split("-");
-      if (parts.length === 3) {
-        let yr = parseInt(parts[0], 10);
-        if (yr > 2400) yr = yr - 543;
-        dateStr = `${yr}-${parts[1].padStart(2, "0")}-${parts[2].padStart(2, "0")}`;
-      }
-      setNewFieldDutyOrderDate(dateStr);
+    const normalizedOrderDate = normalizePfmDateToIso(p.orderDate);
+    if (normalizedOrderDate) {
+      setNewFieldDutyOrderDate(normalizedOrderDate);
     }
 
     // Parse dateOfBirth and convert to Thai parts
-    if (p.dateOfBirth) {
-      const d = new Date(p.dateOfBirth);
+    const normalizedDob = normalizePfmDateToIso(p.dateOfBirth);
+    if (normalizedDob) {
+      const d = new Date(`${normalizedDob}T00:00:00`);
       if (!isNaN(d.getTime())) {
         setNewBirthDay(d.getDate());
         setNewBirthMonth(d.getMonth() + 1);
@@ -1159,12 +1193,17 @@ export function PersonnelTable() {
     setCitizenIdError("");
     setPhoneError("");
     setNameError("");
+    const filledSummary = `กรอกข้อมูล ${r.abbr} ${p.firstName} ${p.lastName} จาก PFM ลงฟอร์มแล้ว`;
     setActionFeedback({
       type: "success",
-      message: `ดึงข้อมูล ${r.abbr} ${p.firstName} ${p.lastName} จาก PFM กรอกลงฟอร์มแล้ว — ตรวจสอบและกดปุ่ม "บันทึกกำลังพล" ด้านล่างได้เลย`,
+      message: `${filledSummary} — ตรวจสอบและกดปุ่ม "บันทึกกำลังพล" ด้านล่างได้เลย`,
+    });
+    toast.success(filledSummary, {
+      description: [p.fieldUnit || p.normalUnit, p.fieldPosition].filter(Boolean).join(" • ") || undefined,
     });
     setPfmSearchResults([]);
     setPfmSearchDone(false);
+    setPfmResultFilter("");
   };
 
   // ── Direct 1-Click Save PFM Personnel straight to WeR-RTA PostgreSQL DB ──
@@ -1194,15 +1233,7 @@ export function PersonnelTable() {
       ? p.citizenId
       : generateValidThaiCitizenId();
 
-    let orderDateIso: string | undefined = undefined;
-    if (p.orderDate) {
-      const parts = p.orderDate.split("-");
-      if (parts.length === 3) {
-        let yr = parseInt(parts[0], 10);
-        if (yr > 2400) yr = yr - 543;
-        orderDateIso = `${yr}-${parts[1].padStart(2, "0")}-${parts[2].padStart(2, "0")}`;
-      }
-    }
+    const orderDateIso = normalizePfmDateToIso(p.orderDate);
 
     const orderText = p.orderName
       ? `${p.orderName} ที่ ${p.orderNo || ""}`.trim()
@@ -1270,6 +1301,7 @@ export function PersonnelTable() {
           type: "success",
           message: `นำเข้าและบันทึกข้อมูลกำลังพล ${savedFullName} จาก PFM ลงฐานข้อมูล WeR-RTA เรียบร้อยแล้ว`,
         });
+        toast.success(`บันทึก ${savedFullName} ลงฐานข้อมูล WeR-RTA สำเร็จ`);
         fetchPersonnel();
         // Remove saved item from current PFM list
         setPfmSearchResults((prev) =>
@@ -1761,79 +1793,60 @@ export function PersonnelTable() {
     setIsDeleteConfirmOpen(true);
   };
 
-  const confirmDeletePersonnel = async () => {
+  const confirmDeletePersonnel = () => {
     if (!personnelToDelete) return;
 
-    try {
-      setIsSubmitting(true);
-      const target = personnelToDelete;
-      const res = await fetch(getApiUrl(`/api/personnel/${target.id}`), { method: "DELETE" });
-      const json = await res.json();
-      if (json.success) {
-        setActionFeedback({
-          type: "success",
-          message: `ลบข้อมูลกำลังพล ${target.rankAbbr} ${target.firstName} ${target.lastName} ออกจากฐานข้อมูลเรียบร้อยแล้ว`,
-        });
-        setPersonnelList((prev) => prev.filter((item) => item.id !== target.id));
-        setIsDeleteConfirmOpen(false);
-        setPersonnelToDelete(null);
+    const target = personnelToDelete;
+    const snapshot = [...personnelList];
+    setIsDeleteConfirmOpen(false);
+    setPersonnelToDelete(null);
 
-        // Trigger confirmation result popup modal
-        setResultModal({
-          isOpen: true,
-          type: "success",
-          title: "ลบข้อมูลกำลังพลสำเร็จ",
-          actionName: "ลบข้อมูลกำลังพล (Delete Personnel)",
-          message: `ระบบได้ทำการลบข้อมูลกำลังพลออกจากฐานข้อมูลเรียบร้อยแล้ว`,
-          details: {
-            fullName: `${target.rankAbbr} ${target.firstName} ${target.lastName}`,
-            militaryId: target.militaryId,
-            citizenId: target.citizenId,
-            normalUnit: target.normalUnit,
-            timestamp: getThaiTimestamp(),
-          },
-        });
-      } else {
-        setActionFeedback({
-          type: "error",
-          message: json.error || "เกิดข้อผิดพลาดในการลบข้อมูลกำลังพล",
-        });
-        setIsDeleteConfirmOpen(false);
-        setResultModal({
-          isOpen: true,
-          type: "error",
-          title: "ลบข้อมูลกำลังพลไม่สำเร็จ",
-          actionName: "ลบข้อมูลกำลังพล",
-          message: json.error || "เกิดข้อผิดพลาดในการลบข้อมูลกำลังพล",
-        });
-      }
-    } catch (err: any) {
-      console.error(err);
-      setIsDeleteConfirmOpen(false);
-      setResultModal({
-        isOpen: true,
-        type: "error",
-        title: "เกิดข้อผิดพลาดในการเชื่อมต่อ",
-        actionName: "ลบข้อมูลกำลังพล",
-        message: err.message || "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้",
-      });
-    } finally {
-      setIsSubmitting(false);
-    }
+    executeWithUndo({
+      message: `ลบข้อมูล ${target.rankAbbr} ${target.firstName} ${target.lastName} แล้ว`,
+      description: `เลขทหาร ${target.militaryId} — กดย้อนกลับได้ภายใน 5 วินาที`,
+      durationMs: 5000,
+      onOptimistic: () => {
+        setPersonnelList((prev) => prev.filter((item) => item.id !== target.id));
+      },
+      onUndo: () => {
+        setPersonnelList(snapshot);
+      },
+      onCommit: async () => {
+        setIsSubmitting(true);
+        try {
+          const res = await fetch(getApiUrl(`/api/personnel/${target.id}`), { method: "DELETE" });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            throw new Error(json.error || "เกิดข้อผิดพลาดในการลบข้อมูลกำลังพล");
+          }
+          setActionFeedback({
+            type: "success",
+            message: `ลบข้อมูลกำลังพล ${target.rankAbbr} ${target.firstName} ${target.lastName} ออกจากฐานข้อมูลเรียบร้อยแล้ว`,
+          });
+        } finally {
+          setIsSubmitting(false);
+        }
+      },
+      errorMessage: "ไม่สามารถลบข้อมูลกำลังพลได้ ระบบคืนข้อมูลกลับมาแล้ว",
+    });
   };
 
 
 
   return (
+    <PullToRefresh onRefresh={fetchPersonnel}>
     <div className="space-y-6">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Shield className="h-6 w-6 text-[#1b4332] dark:text-emerald-400" />
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
               ทะเบียนและประวัติกำลังพล กองทัพบก (Personnel Management)
             </h1>
+            <Badge variant="army" bumpKey={filteredList.length} className="text-xs font-bold">
+              {filteredList.length} นาย
+            </Badge>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             ระบบฐานข้อมูลประวัติการรับราชการ สังกัดปกติ สังกัดสนาม และสิทธิประโยชน์กำลังพล
@@ -2014,8 +2027,75 @@ export function PersonnelTable() {
         </div>
       </div>
 
+      {/* Mobile Swipeable Personnel List */}
+      <div className="md:hidden space-y-2.5">
+        {loading ? (
+          <Card className="overflow-hidden"><TableSkeleton rows={4} columns={3} /></Card>
+        ) : paginatedList.length === 0 ? (
+          <Card className="p-8 text-center text-xs text-muted-foreground">
+            ไม่พบข้อมูลกำลังพลตามเงื่อนไขการค้นหา
+          </Card>
+        ) : (
+          paginatedList.map((p) => (
+            <SwipeActionItem
+              key={`mob-p-${p.id}`}
+              className="border border-slate-200 shadow-xs"
+              leftActions={[
+                {
+                  id: "view",
+                  label: "ดูประวัติ",
+                  icon: <Eye className="h-4 w-4" />,
+                  tone: "primary",
+                  onClick: () => {
+                    setSelectedPersonnel(p);
+                    setIsDetailOpen(true);
+                  },
+                },
+              ]}
+              rightActions={[
+                {
+                  id: "edit",
+                  label: "แก้ไข",
+                  icon: <Edit className="h-4 w-4" />,
+                  tone: "warning",
+                  onClick: () => openEditModal(p),
+                },
+                {
+                  id: "delete",
+                  label: "ลบ",
+                  icon: <Trash2 className="h-4 w-4" />,
+                  tone: "destructive",
+                  onClick: () => promptDeletePersonnel(p),
+                },
+              ]}
+            >
+              <div className="p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-xs text-slate-900 truncate">
+                    {p.rankAbbr} {p.firstName} {p.lastName}
+                  </span>
+                  <span className="text-[11px] font-mono text-[#0f4c5c] font-semibold">
+                    {formatCurrency(p.salary || 0)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono text-slate-600">
+                  <span className="inline-flex items-center gap-1">
+                    เลขทหาร: {p.militaryId}
+                    {p.militaryId && <CopyButton value={p.militaryId} label="เลขทหาร" size="xs" />}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                  <span className="truncate">{p.fieldUnit || p.normalUnit}</span>
+                  <span className="text-slate-400 shrink-0">ปัดซ้าย/ขวาเพื่อจัดการ</span>
+                </div>
+              </div>
+            </SwipeActionItem>
+          ))
+        )}
+      </div>
+
       {/* Personnel Table Card */}
-      <Card className="border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
+      <Card className="hidden md:block border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <Table>
             <TableHeader className="bg-slate-50/90 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800">
@@ -2031,8 +2111,8 @@ export function PersonnelTable() {
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-center py-12 text-xs text-muted-foreground">
-                    กำลังโหลดข้อมูลกำลังพล...
+                  <TableCell colSpan={6} className="p-0">
+                    <TableSkeleton rows={6} columns={6} />
                   </TableCell>
                 </TableRow>
               ) : paginatedList.length === 0 ? (
@@ -2095,11 +2175,17 @@ export function PersonnelTable() {
                             ) : null}
                           </div>
                           <div className="flex flex-col gap-0.5 text-[10px] text-muted-foreground font-mono">
-                            <span className="text-slate-700 dark:text-slate-300 font-semibold">
-                              เลขทหาร: {p.militaryId}
+                            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300 font-semibold">
+                              <span>เลขทหาร: {p.militaryId}</span>
+                              {p.militaryId && (
+                                <CopyButton value={p.militaryId} label="เลขประจำตัวทหาร" size="xs" />
+                              )}
                             </span>
-                            <span>
-                              บัตร ปชช.: {p.citizenId || "-"}
+                            <span className="inline-flex items-center gap-1">
+                              <span>บัตร ปชช.: {p.citizenId || "-"}</span>
+                              {p.citizenId && (
+                                <CopyButton value={p.citizenId} label="เลขบัตร ปชช." size="xs" />
+                              )}
                             </span>
                           </div>
                           {(p.age || p.phone) && (
@@ -3614,11 +3700,12 @@ export function PersonnelTable() {
               id="pfm-search-btn"
               type="button"
               onClick={handlePfmSearch}
-              disabled={pfmSearchLoading}
+              loading={pfmSearchLoading}
+              loadingText="กำลังดึงข้อมูลจาก PFM..."
               className="w-full h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 font-semibold shadow-sm"
             >
               <Search className="h-3.5 w-3.5" />
-              {pfmSearchLoading ? "กำลังดึงข้อมูลจาก PFM..." : pfmSearchMode === "unit" ? "ดึงข้อมูลกำลังพลในหน่วย (PFM API)" : pfmSearchMode === "nationalId" ? "ค้นหาบุคคลด้วยเลขบัตรประชาชน (PFM API)" : "ค้นหากำลังพล"}
+              {pfmSearchMode === "unit" ? "ดึงข้อมูลกำลังพลในหน่วย (PFM API)" : pfmSearchMode === "nationalId" ? "ค้นหาบุคคลด้วยเลขบัตรประชาชน (PFM API)" : "ค้นหากำลังพล"}
             </Button>
 
             {/* Warning indicator */}
@@ -3645,18 +3732,57 @@ export function PersonnelTable() {
             )}
 
             {/* Results table */}
-            {pfmSearchResults.length > 0 && (
+            {pfmSearchResults.length > 0 && (() => {
+              const filterLower = pfmResultFilter.trim().toLowerCase();
+              const visiblePfmResults = filterLower
+                ? pfmSearchResults.filter((item) => {
+                    const hay = `${item.rankAbbr || ""} ${item.firstName || ""} ${item.lastName || ""} ${item.fullName || ""} ${item.fieldPosition || ""} ${item.fieldUnit || ""}`.toLowerCase();
+                    return hay.includes(filterLower);
+                  })
+                : pfmSearchResults;
+
+              return (
               <div className="mt-2 rounded-lg border border-emerald-200 dark:border-emerald-800 overflow-hidden bg-white dark:bg-slate-900">
-                <div className="flex items-center justify-between text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-100/80 dark:bg-emerald-900/50 px-3 py-1.5 border-b border-emerald-200 dark:border-emerald-800">
-                  <span>พบข้อมูลกำลังพล {pfmSearchResults.length} นาย — เลือก &quot;กรอกลงฟอร์ม&quot; หรือ &quot;บันทึกลง DB ทันที&quot;</span>
-                  <Badge variant="outline" className="text-[9px] px-1 py-0 border-emerald-400 text-emerald-700 dark:text-emerald-300">
-                    PFM Live API
-                  </Badge>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-100/80 dark:bg-emerald-900/50 px-3 py-1.5 border-b border-emerald-200 dark:border-emerald-800">
+                  <span>
+                    พบข้อมูลกำลังพล {visiblePfmResults.length} นาย
+                    {pfmTotalMatched > pfmSearchResults.length ? ` (แสดง ${pfmSearchResults.length} จาก ${pfmTotalMatched} นาย)` : ""} — เลือก &quot;กรอกลงฟอร์ม&quot; หรือ &quot;บันทึกลง DB ทันที&quot;
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {pfmLatencyMs !== null && (
+                      <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-teal-300 bg-white/80 text-[#0f4c5c] font-mono">
+                        {pfmLatencyMs} ms
+                      </Badge>
+                    )}
+                    <Badge variant="outline" className="text-[9px] px-1 py-0 border-emerald-400 text-emerald-700 dark:text-emerald-300">
+                      PFM Live API
+                    </Badge>
+                  </div>
                 </div>
+                {pfmSearchResults.length > 5 && (
+                  <div className="px-2.5 py-1.5 bg-emerald-50/50 border-b border-emerald-100">
+                    <div className="relative">
+                      <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-emerald-600" />
+                      <Input
+                        value={pfmResultFilter}
+                        onChange={(e) => setPfmResultFilter(e.target.value)}
+                        placeholder="กรองผลลัพธ์อย่างรวดเร็ว (ชื่อ, นามสกุล, ยศ, ตำแหน่ง)..."
+                        className="h-7 pl-7 text-[11px] bg-white border-emerald-200"
+                      />
+                    </div>
+                  </div>
+                )}
                 <div className="max-h-56 overflow-y-auto divide-y divide-emerald-100 dark:divide-emerald-900/50">
-                  {pfmSearchResults.map((p, idx) => {
-                    const anyP = p as any;
-                    const cardKey = `pfm-${anyP.personnelId || p.militaryId || idx}`;
+                  {visiblePfmResults.length === 0 ? (
+                    <div className="py-4 text-center text-[11px] text-muted-foreground">
+                      ไม่พบรายชื่อที่ตรงกับ &quot;{pfmResultFilter}&quot;
+                    </div>
+                  ) : visiblePfmResults.map((p, idx) => {
+                    const cardKey =
+                      p.recordKey ||
+                      (p.transactionId
+                        ? `pfm-tx-${p.transactionId}`
+                        : `pfm-${p.personnelId || p.militaryId || "row"}-${idx}`);
                     const isSavingThis = pfmDirectSavingId === cardKey;
                     return (
                     <div
@@ -3671,9 +3797,9 @@ export function PersonnelTable() {
                           <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
                             {p.fullName || `${p.firstName} ${p.lastName}`}
                           </span>
-                          {anyP.slotTypeLabel && (
+                          {p.slotTypeLabel && (
                             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
-                              ({anyP.slotTypeLabel})
+                              ({p.slotTypeLabel})
                             </span>
                           )}
                         </div>
@@ -3716,7 +3842,8 @@ export function PersonnelTable() {
                   })}
                 </div>
               </div>
-            )}
+              );
+            })()}
           </div>
 
           <div className="space-y-4 py-2 text-xs">
@@ -4515,15 +4642,18 @@ export function PersonnelTable() {
               <Button variant="outline" size="sm" onClick={() => setIsDeleteConfirmOpen(false)} disabled={isSubmitting}>
                 ยกเลิก
               </Button>
-              <Button
+              <HoldToConfirmButton
+                onConfirm={confirmDeletePersonnel}
+                holdDurationMs={1100}
+                holdingLabel="กดค้างเพื่อยืนยัน..."
+                confirmedLabel="ลบข้อมูลแล้ว"
+                loading={isSubmitting}
                 size="sm"
-                className="bg-rose-600 hover:bg-rose-700 text-white gap-1.5"
-                onClick={confirmDeletePersonnel}
-                disabled={isSubmitting}
+                className="w-full"
               >
                 <Trash2 className="h-4 w-4" />
-                {isSubmitting ? "กำลังลบ..." : "ยืนยันการลบ"}
-              </Button>
+                กดค้างเพื่อลบ
+              </HoldToConfirmButton>
             </DialogFooter>
           </div>
         </DialogContent>
@@ -4605,5 +4735,6 @@ export function PersonnelTable() {
         onClose={() => setCommanderSummaryTarget(null)}
       />
     </div>
+    </PullToRefresh>
   );
 }
