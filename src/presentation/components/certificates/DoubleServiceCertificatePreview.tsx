@@ -1,14 +1,16 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Printer, FileDown, Type, Check, Award } from "lucide-react";
+import { Printer, FileDown, Type, Check, Award, ImagePlus, RotateCcw } from "lucide-react";
 import { Button } from "@/presentation/components/ui/button";
 import { withBasePath } from "@/presentation/lib/utils";
 import {
   exportDoubleServiceToDocx,
   formatThaiDateParts,
   formatThaiDateShort,
+  getSavedCustomGaruda,
+  saveCustomGaruda,
   toThaiDigits,
   type DoubleServiceFormValues,
 } from "@/presentation/lib/double-service-docx-export";
@@ -55,12 +57,48 @@ export function DoubleServiceCertificatePreview({
   compactToolbar = false,
 }: DoubleServiceCertificatePreviewProps) {
   const printRef = useRef<HTMLDivElement>(null);
+  const garudaInputRef = useRef<HTMLInputElement>(null);
   const [fontSizePt, setFontSizePt] = useState<12 | 14 | 16>(14);
   const [useThaiNum, setUseThaiNum] = useState(true);
   const [exportingDocx, setExportingDocx] = useState(false);
+  const [customGaruda, setCustomGaruda] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCustomGaruda(getSavedCustomGaruda());
+  }, []);
 
   const n = (v: string | number | null | undefined) => toThaiDigits(v, useThaiNum);
-  const garudaSrc = withBasePath("/images/garuda.png");
+  const defaultGarudaSrc = withBasePath("/images/garuda.png");
+  const activeGarudaSrc = customGaruda || defaultGarudaSrc;
+
+  const handleGarudaUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("กรุณาเลือกไฟล์รูปภาพเท่านั้น (PNG, JPG, WebP, SVG)");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("ขนาดไฟล์ภาพครุฑต้องไม่เกิน 5 MB");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      setCustomGaruda(dataUrl);
+      saveCustomGaruda(dataUrl);
+      toast.success("เปลี่ยนภาพครุฑเรียบร้อยแล้ว (บันทึกไว้ใช้งานอัตโนมัติ)");
+    };
+    reader.onerror = () => toast.error("ไม่สามารถอ่านไฟล์ภาพได้");
+    reader.readAsDataURL(file);
+  };
+
+  const handleResetGaruda = () => {
+    setCustomGaruda(null);
+    saveCustomGaruda(null);
+    toast.info("คืนค่าภาพครุฑมาตรฐานเดิมแล้ว");
+  };
 
   const issue = formatThaiDateParts(data.issueDate, useThaiNum);
   const orderDateStr = formatThaiDateShort(data.dutyOrderDate, useThaiNum);
@@ -77,8 +115,8 @@ export function DoubleServiceCertificatePreview({
     const html = printRef.current?.innerHTML;
     if (!html) return;
 
-    const absGaruda = `${window.location.origin}${garudaSrc}`;
-    const resolvedHtml = html.replaceAll(`src="${garudaSrc}"`, `src="${absGaruda}"`);
+    const absDefaultGaruda = `${window.location.origin}${defaultGarudaSrc}`;
+    const resolvedHtml = html.replaceAll(`src="${defaultGarudaSrc}"`, `src="${absDefaultGaruda}"`);
 
     const win = window.open("", "_blank", "width=920,height=1150");
     if (!win) {
@@ -107,17 +145,24 @@ export function DoubleServiceCertificatePreview({
     html, body {
       margin: 0;
       padding: 0;
+      width: 100%;
+      height: 100%;
       background: #ffffff;
       color: #000000;
       font-family: "TH Sarabun New", "TH SarabunPSK", "Sarabun", sans-serif;
     }
     .dsc-a4-sheet {
       width: 100% !important;
-      min-height: 266mm !important;
+      height: 260mm !important;
+      min-height: 260mm !important;
+      max-height: 260mm !important;
       padding: 0 !important;
       margin: 0 !important;
       border: none !important;
       box-shadow: none !important;
+      overflow: hidden !important;
+      page-break-after: avoid !important;
+      break-after: avoid !important;
     }
   </style>
 </head>
@@ -139,7 +184,11 @@ export function DoubleServiceCertificatePreview({
   const handleExportDocx = async () => {
     setExportingDocx(true);
     try {
-      await exportDoubleServiceToDocx(data, { fontSizePt, useThaiNum });
+      await exportDoubleServiceToDocx(data, {
+        fontSizePt,
+        useThaiNum,
+        customGarudaDataUrl: customGaruda,
+      });
       toast.success("ส่งออกไฟล์ Word (.docx) เรียบร้อยแล้ว");
     } catch (err) {
       console.error("Failed to export DOCX:", err);
@@ -166,7 +215,7 @@ export function DoubleServiceCertificatePreview({
     if (inlineStart) {
       // จบภารกิจ layout (matches PDF line wrapping)
       return (
-        <div style={{ marginTop: "10px", lineHeight: 1.58 }}>
+        <div style={{ marginTop: "6px", lineHeight: 1.38 }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: "4px", paddingLeft: "18mm" }}>
             <span style={{ whiteSpace: "nowrap" }}>[{active ? " / " : "\u00A0\u00A0\u00A0"}]</span>
             <span style={{ whiteSpace: "nowrap", marginLeft: "4px" }}>{label} เมื่อ</span>
@@ -193,7 +242,7 @@ export function DoubleServiceCertificatePreview({
     }
 
     return (
-      <div style={{ marginTop: "10px", lineHeight: 1.58 }}>
+      <div style={{ marginTop: "6px", lineHeight: 1.38 }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: "4px", paddingLeft: "18mm" }}>
           <span style={{ whiteSpace: "nowrap" }}>[{active ? " / " : "\u00A0\u00A0\u00A0"}]</span>
           <span style={{ whiteSpace: "nowrap", marginLeft: "4px" }}>{label} เมื่อ</span>
@@ -264,6 +313,35 @@ export function DoubleServiceCertificatePreview({
             {useThaiNum && <Check className="h-3 w-3" />}
             เลขไทย (๑๒๓)
           </button>
+
+          {/* Custom Garuda Emblem Upload */}
+          <input
+            ref={garudaInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+            onChange={handleGarudaUpload}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => garudaInputRef.current?.click()}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold transition-colors"
+            title="อัปโหลดภาพตราครุฑเอง (PNG, JPG, WebP, SVG)"
+          >
+            <ImagePlus className="h-3 w-3 text-[#0f4c5c]" />
+            เปลี่ยนครุฑ
+          </button>
+          {customGaruda && (
+            <button
+              type="button"
+              onClick={handleResetGaruda}
+              className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[10px] font-semibold transition-colors"
+              title="คืนค่าภาพครุฑมาตรฐาน"
+            >
+              <RotateCcw className="h-3 w-3" />
+              ครุฑเดิม
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -297,35 +375,36 @@ export function DoubleServiceCertificatePreview({
             className="dsc-a4-sheet bg-white text-black shadow-xl border border-slate-300"
             style={{
               width: "210mm",
-              minHeight: "297mm",
+              height: "297mm",
               padding: "15mm 20mm 15mm 30mm", // บน 1.5 ซม. ขวา 2 ซม. ล่าง 1.5 ซม. ซ้าย 3 ซม.
               fontFamily: '"TH Sarabun New", "TH SarabunPSK", "Sarabun", sans-serif',
               fontSize: `${fontSizePt}pt`,
-              lineHeight: 1.52,
+              lineHeight: 1.38,
               color: "#000000",
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
+              overflow: "hidden",
             }}
           >
             <div>
-              {/* 1. Garuda Emblem (3cm) + Cert Number on Right */}
+              {/* 1. Garuda Emblem (~2.8cm) + Cert Number on Right */}
               <div
                 style={{
                   display: "grid",
                   gridTemplateColumns: "1fr auto 1fr",
                   alignItems: "end",
-                  marginBottom: "8px",
+                  marginBottom: "6px",
                 }}
               >
                 <div />
                 <div style={{ textAlign: "center" }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={garudaSrc}
+                    src={activeGarudaSrc}
                     alt="ตราครุฑ"
                     style={{
-                      height: "30mm",
+                      height: "28mm",
                       width: "auto",
                       objectFit: "contain",
                       display: "block",
@@ -349,7 +428,7 @@ export function DoubleServiceCertificatePreview({
               </div>
 
               {/* 2. Official Heading */}
-              <div style={{ textAlign: "center", marginTop: "8px", marginBottom: "14px" }}>
+              <div style={{ textAlign: "center", marginTop: "6px", marginBottom: "10px", lineHeight: 1.35 }}>
                 <div style={{ fontWeight: 700, fontSize: `${fontSizePt + 0.5}pt` }}>
                   หนังสือรับรองการปฏิบัติราชการและรับรองเวลาราชการเป็นทวีคูณ
                 </div>
@@ -358,7 +437,7 @@ export function DoubleServiceCertificatePreview({
               </div>
 
               {/* 3. Issuing Office & Issue Date */}
-              <div style={{ textAlign: "right", marginBottom: "10px", paddingRight: "4mm" }}>
+              <div style={{ textAlign: "right", marginBottom: "6px", paddingRight: "4mm" }}>
                 {data.issuingOffice || "ฝ่ายกำลังพล ศูนย์ปฏิบัติการกองทัพบก"}
               </div>
               <div
@@ -367,7 +446,7 @@ export function DoubleServiceCertificatePreview({
                   justifyContent: "flex-end",
                   alignItems: "baseline",
                   gap: "4px",
-                  marginBottom: "14px",
+                  marginBottom: "10px",
                 }}
               >
                 <span>วันที่</span>
@@ -379,7 +458,7 @@ export function DoubleServiceCertificatePreview({
               </div>
 
               {/* 4. Personnel Details & Duty Order */}
-              <div style={{ lineHeight: 1.58 }}>
+              <div style={{ lineHeight: 1.38 }}>
                 <div
                   style={{
                     display: "flex",
@@ -443,12 +522,12 @@ export function DoubleServiceCertificatePreview({
                 )}
               </div>
 
-              {/* 6. Signer Block (matches PDF alignment) */}
-              <div style={{ marginTop: "26mm", paddingLeft: "36mm" }}>
-                <div style={{ paddingLeft: "28mm", marginBottom: "10px" }}>
+              {/* 6. Signer Block (tightened to fit cleanly on 1 A4 page) */}
+              <div style={{ marginTop: "14mm", paddingLeft: "36mm" }}>
+                <div style={{ paddingLeft: "28mm", marginBottom: "6px" }}>
                   {data.signerRank || "พันเอก"}
                 </div>
-                <div style={{ textAlign: "center", lineHeight: 1.48 }}>
+                <div style={{ textAlign: "center", lineHeight: 1.35 }}>
                   <div>({data.signerName || "ธราทร ชาญแก่นจันทร์"})</div>
                   <div>
                     {data.signerPosition1 ||
@@ -459,8 +538,8 @@ export function DoubleServiceCertificatePreview({
               </div>
             </div>
 
-            {/* 7. Footnote (หมายเหตุ) */}
-            <div style={{ marginTop: "18mm", paddingBottom: "4mm", lineHeight: 1.5 }}>
+            {/* 7. Footnote (หมายเหตุ — stays on Page 1 inside A4) */}
+            <div style={{ marginTop: "6mm", paddingBottom: "2mm", lineHeight: 1.35 }}>
               <div style={{ display: "flex", gap: "12px" }}>
                 <span style={{ fontWeight: 700, textDecoration: "underline", whiteSpace: "nowrap" }}>
                   หมายเหตุ

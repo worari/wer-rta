@@ -180,9 +180,70 @@ function padFill(text: string, minChars: number): string {
   return `${"\u00A0".repeat(left)}${clean}${"\u00A0".repeat(right)}`;
 }
 
-async function fetchGarudaBytes(): Promise<Uint8Array | null> {
+export const CUSTOM_GARUDA_STORAGE_KEY = "wer_rta_custom_garuda_dataurl";
+
+export function getSavedCustomGaruda(): string | null {
+  if (typeof window === "undefined") return null;
   try {
-    const res = await fetch(withBasePath("/images/garuda.png"));
+    return window.localStorage.getItem(CUSTOM_GARUDA_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCustomGaruda(dataUrl: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (dataUrl) {
+      window.localStorage.setItem(CUSTOM_GARUDA_STORAGE_KEY, dataUrl);
+    } else {
+      window.localStorage.removeItem(CUSTOM_GARUDA_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function dataUrlToPngBytes(dataUrl: string): Promise<Uint8Array | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const maxH = 360;
+      const scale = img.height > maxH ? maxH / img.height : 1;
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(null);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          resolve(null);
+          return;
+        }
+        blob.arrayBuffer().then((ab) => resolve(new Uint8Array(ab))).catch(() => resolve(null));
+      }, "image/png");
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+async function fetchGarudaBytes(customDataUrl?: string | null): Promise<Uint8Array | null> {
+  const custom = customDataUrl !== undefined ? customDataUrl : getSavedCustomGaruda();
+  if (custom && custom.startsWith("data:")) {
+    const converted = await dataUrlToPngBytes(custom);
+    if (converted) return converted;
+  }
+  try {
+    const src = custom && /^https?:\/\//i.test(custom) ? custom : withBasePath("/images/garuda.png");
+    const res = await fetch(src);
     if (!res.ok) return null;
     return new Uint8Array(await res.arrayBuffer());
   } catch {
@@ -192,7 +253,7 @@ async function fetchGarudaBytes(): Promise<Uint8Array | null> {
 
 export async function exportDoubleServiceToDocx(
   data: DoubleServiceFormValues,
-  options?: { fontSizePt?: 12 | 14 | 16; useThaiNum?: boolean }
+  options?: { fontSizePt?: 12 | 14 | 16; useThaiNum?: boolean; customGarudaDataUrl?: string | null }
 ): Promise<void> {
   const fontSizePt = options?.fontSizePt ?? 14;
   const useThaiNum = options?.useThaiNum ?? true;
@@ -209,7 +270,7 @@ export async function exportDoubleServiceToDocx(
   const isDisabled = data.caseType === "DISABLED";
   const isCompleted = data.caseType === "COMPLETED";
 
-  const garudaBytes = await fetchGarudaBytes();
+  const garudaBytes = await fetchGarudaBytes(options?.customGarudaDataUrl);
 
   const headerCells: TableCell[] = [
     new TableCell({
@@ -444,22 +505,22 @@ export async function exportDoubleServiceToDocx(
             isCompleted
           ),
 
-          // Signature Block (right half of page)
+          // Signature Block (right half of page — tightened so everything fits on 1 A4 page)
           new Paragraph({
             indent: { left: 2600 },
-            spacing: { before: 520, after: 160 },
+            spacing: { before: 280, after: 120 },
             children: [r(data.signerRank || "พันเอก", { sizePt: fontSizePt })],
           }),
           new Paragraph({
             alignment: AlignmentType.CENTER,
             indent: { left: 1800 },
-            spacing: { before: 0, after: 40 },
+            spacing: { before: 0, after: 20 },
             children: [r(`(${data.signerName || "ธราทร ชาญแก่นจันทร์"})`, { sizePt: fontSizePt })],
           }),
           new Paragraph({
             alignment: AlignmentType.CENTER,
             indent: { left: 1800 },
-            spacing: { before: 0, after: 20 },
+            spacing: { before: 0, after: 10 },
             children: [
               r(
                 data.signerPosition1 ||
@@ -471,7 +532,7 @@ export async function exportDoubleServiceToDocx(
           new Paragraph({
             alignment: AlignmentType.CENTER,
             indent: { left: 1800 },
-            spacing: { before: 0, after: 640 },
+            spacing: { before: 0, after: 280 },
             children: [r(data.signerPosition2 || "เจ้ากรมกำลังพลทหารบก", { sizePt: fontSizePt })],
           }),
 
