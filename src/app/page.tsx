@@ -12,6 +12,21 @@ import { Label } from "../presentation/components/ui/label";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../presentation/components/ui/card";
 import { formatCurrency } from "../presentation/lib/utils";
 import {
+  calculateRtaMissionBenefits,
+  MISSION_META,
+  RTA_SCHOLARSHIP_RATES,
+  type RtaMissionType,
+} from "../core/use-cases/estimation/RtaMissionBenefitMatrix";
+import { BenefitEstimatePrintModal } from "../presentation/components/calculator/BenefitEstimatePrintModal";
+import {
+  SALARY_LEVEL_OPTIONS,
+  getAvailableSalarySteps,
+  getAvailableCompensationSteps,
+  getSalaryAmount,
+  getCompensationAmount,
+  formatSalaryStep,
+} from "../presentation/lib/salary-scale";
+import {
   Search,
   Shield,
   Award,
@@ -45,8 +60,35 @@ export default function LandingPage() {
 
   // Fast Interactive Estimator State
   const [rankCategory, setRankCategory] = useState<"OFFICER" | "NCO" | "ENLISTED" | "RANGER">("OFFICER");
+  const [missionType, setMissionType] = useState<RtaMissionType>("SOUTHERN_BORDER");
+  const [hospitalOver20Days, setHospitalOver20Days] = useState<boolean>(false);
+  const [isTrainingOrRisk, setIsTrainingOrRisk] = useState<boolean>(true);
+  const [scholarshipTier, setScholarshipTier] = useState<"PRIMARY" | "SECONDARY" | "UNIVERSITY">("SECONDARY");
+  const [showEstimatePrintModal, setShowEstimatePrintModal] = useState<boolean>(false);
   const [selectedRank, setSelectedRank] = useState("พ.อ. (พันเอก)");
-  const [salary, setSalary] = useState<number>(43500);
+  const [salaryLevel, setSalaryLevel] = useState<string>("น.3");
+  const [salaryStep, setSalaryStep] = useState<number>(26);
+  const [compensationStep, setCompensationStep] = useState<number>(0);
+  const [salary, setSalary] = useState<number>(() => getSalaryAmount("น.3", 26));
+  const compensationAmount = getCompensationAmount(salaryLevel, compensationStep);
+  const effectiveSalary = compensationAmount > 0 ? compensationAmount : salary;
+
+  const availableSalarySteps = getAvailableSalarySteps(salaryLevel);
+  const availableCompSteps = getAvailableCompensationSteps(salaryLevel);
+
+  const handleSalaryLevelChange = (level: string) => {
+    setSalaryLevel(level);
+    const steps = getAvailableSalarySteps(level);
+    const nextStep = steps.includes(salaryStep) ? salaryStep : steps[Math.floor(steps.length / 2)] ?? steps[0] ?? 1;
+    setSalaryStep(nextStep);
+    setCompensationStep(0);
+    setSalary(getSalaryAmount(level, nextStep));
+  };
+
+  const handleSalaryStepChange = (step: number) => {
+    setSalaryStep(step);
+    setSalary(getSalaryAmount(salaryLevel, step));
+  };
   const [normalYears, setNormalYears] = useState<number>(16);
   const [multiplierYears, setMultiplierYears] = useState<number>(8);
 
@@ -216,29 +258,31 @@ export default function LandingPage() {
     }
   }, [appointmentDate]);
 
-  // Calculations
+  // Calculations driven directly by official PDF matrix (ตารางสรุปสิทธิ กำลังพล จชต.)
   const totalYears = normalYears + multiplierYears;
-  const promotedSalary = Math.round(salary * 1.57); // Estimated 7-step promotion
+  const pdfLossCase =
+    lossType === "KIA_COMBAT" || lossType === "DUTY_DEATH"
+      ? "DEATH"
+      : lossType === "DISABILITY"
+      ? "DISABILITY"
+      : "INJURY";
 
-  // 1. One-time Lump Sum
-  const isDeathCase = lossType === "KIA_COMBAT" || lossType === "DUTY_DEATH";
-  const insuranceAmount = lossType === "KIA_COMBAT" ? 2000000 : lossType === "DISABILITY" ? 1500000 : lossType === "INJURY" ? 500000 : 1000000;
-  const gratuityInheritance = isDeathCase ? Math.round(promotedSalary * totalYears * 1.5) : 0;
-  const disasterCompensation = lossType !== "INJURY" ? Math.max(500000, salary * 30) : 0;
-  const promotionDiff = isDeathCase ? Math.round((promotedSalary - salary) * 12 * 3) : 0;
-  const armyFundGrant = lossType === "KIA_COMBAT" ? 1500000 : lossType === "INJURY" ? 300000 : 800000;
-  const funeralAid = isDeathCase ? 200000 : 0;
-  const moraleGrant = lossType === "INJURY" ? 10000 : 0; // เงินบำรุงขวัญบาดเจ็บพักรักษาไม่เกิน 20 วัน
-  const totalLumpSum = insuranceAmount + gratuityInheritance + disasterCompensation + promotionDiff + armyFundGrant + funeralAid + moraleGrant;
+  const benefitCalc = calculateRtaMissionBenefits({
+    missionType,
+    personnelGroup: rankCategory,
+    lossCase: pdfLossCase,
+    salary: effectiveSalary,
+    normalYears,
+    multiplierYears,
+    childrenCount,
+    hospitalOver20Days,
+    isTrainingOrRisk,
+    scholarshipTier,
+  });
 
-  // 2. Monthly Recurring
-  const monthlySpecialPension = isDeathCase || lossType === "DISABILITY" ? Math.round((promotedSalary * Math.min(totalYears, 35)) / 50) : 0;
-  const combatAdditionalPay = lossType === "INJURY" ? 0 : 5000;
-  const totalMonthly = monthlySpecialPension + combatAdditionalPay;
-
-  // 3. Annual Education Grants
-  const annualScholarshipPerChild = 23500;
-  const totalAnnualScholarship = childrenCount * annualScholarshipPerChild;
+  const totalLumpSum = benefitCalc.totalLumpSum;
+  const totalMonthly = benefitCalc.totalMonthly;
+  const totalAnnualScholarship = benefitCalc.totalAnnual;
 
   return (
     <div className="min-h-screen flex flex-col text-slate-900">
@@ -399,6 +443,32 @@ export default function LandingPage() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* Input Controls (Left Column) */}
               <div className="lg:col-span-5 space-y-4">
+                {/* Mission Type Selector (3 Types from PDF) */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold text-slate-700">
+                    ประเภทภารกิจ (ตามตารางสิทธิ กห./ทบ./ทท.)
+                  </Label>
+                  <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-md border border-slate-200">
+                    {(["ROUTINE_SERVICE", "BORDER_DEFENSE", "SOUTHERN_BORDER"] as RtaMissionType[]).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setMissionType(m)}
+                        className={`text-[11px] font-semibold py-1.5 px-1 rounded transition-colors leading-tight ${
+                          missionType === m
+                            ? "bg-[#0f4c5c] text-white shadow-xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        {MISSION_META[m].label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    {MISSION_META[missionType].description}
+                  </p>
+                </div>
+
                 {/* Category Rank Tabs */}
                 <div className="space-y-1.5">
                   <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">
@@ -418,16 +488,28 @@ export default function LandingPage() {
                           setRankCategory(t.id as any);
                           if (t.id === "OFFICER") {
                             setSelectedRank("ร.ต. (ร้อยตรี)");
-                            setSalary(28400);
+                            setSalaryLevel("น.1");
+                            setSalaryStep(26);
+                            setCompensationStep(0);
+                            setSalary(getSalaryAmount("น.1", 26));
                           } else if (t.id === "NCO") {
                             setSelectedRank("จ.ส.อ. (จ่าสิบเอก)");
-                            setSalary(28400);
+                            setSalaryLevel("ป.2");
+                            setSalaryStep(30);
+                            setCompensationStep(0);
+                            setSalary(getSalaryAmount("ป.2", 30));
                           } else if (t.id === "ENLISTED") {
                             setSelectedRank("พลฯ (พลทหาร)");
+                            setSalaryLevel("พ.1");
+                            setSalaryStep(8.5);
+                            setCompensationStep(0);
                             setSalary(10000);
                           } else {
                             setSelectedRank("อส.ทพ. (อาสาสมัครทหารพราน)");
-                            setSalary(14000);
+                            setSalaryLevel("พ.2");
+                            setSalaryStep(28);
+                            setCompensationStep(0);
+                            setSalary(getSalaryAmount("พ.2", 28));
                           }
                         }}
                         className={`text-xs font-medium py-1.5 rounded transition-colors ${rankCategory === t.id
@@ -475,6 +557,62 @@ export default function LandingPage() {
                       className="text-xs h-9 font-mono"
                     />
                   </div>
+                </div>
+
+                {/* Official Military Salary Table (คำสั่ง กห. ที่ 160/2560 มีผล 1 มี.ค.60) */}
+                <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  <div className="space-y-1">
+                    <Label className="text-[10px] font-bold text-[#0f4c5c]">ระดับเงินเดือน</Label>
+                    <select
+                      value={salaryLevel}
+                      onChange={(e) => handleSalaryLevelChange(e.target.value)}
+                      className="w-full h-8 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold"
+                    >
+                      {SALARY_LEVEL_OPTIONS.map((lvl) => (
+                        <option key={lvl} value={lvl}>
+                          {lvl}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] font-bold text-[#0f4c5c]">ขั้นเงินเดือน</Label>
+                    <select
+                      value={salaryStep}
+                      onChange={(e) => handleSalaryStepChange(Number(e.target.value))}
+                      className="w-full h-8 rounded-md border border-slate-300 bg-white px-2 text-xs font-mono"
+                    >
+                      {availableSalarySteps.map((st) => (
+                        <option key={st} value={st}>
+                          ขั้น {formatSalaryStep(st)} ({getSalaryAmount(salaryLevel, st).toLocaleString("th-TH")})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] font-bold text-slate-600">ขั้นเยียวยา (ถ้ามี)</Label>
+                    <select
+                      value={compensationStep}
+                      onChange={(e) => setCompensationStep(Number(e.target.value))}
+                      className="w-full h-8 rounded-md border border-slate-300 bg-white px-2 text-xs font-mono"
+                    >
+                      {availableCompSteps.map((st) => (
+                        <option key={st} value={st}>
+                          {st === 0
+                            ? "ไม่มี"
+                            : `ขั้น ${formatSalaryStep(st)} (${getCompensationAmount(salaryLevel, st).toLocaleString("th-TH")})`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <p className="col-span-3 text-[10px] text-slate-500">
+                    อ้างอิงบัญชีตารางเงินเดือนและเงินเยียวยา คำสั่ง กห. ที่ 160/2560 (มีผล 1 มี.ค. 60)
+                    {compensationAmount > 0 && (
+                      <span className="ml-1 font-semibold text-[#0f4c5c]">
+                        • ใช้ยอดเยียวยา {formatCurrency(compensationAmount)} บาทในการคำนวณ
+                      </span>
+                    )}
+                  </p>
                 </div>
 
                 {/* Service Years & Combat Multipliers */}
@@ -556,7 +694,7 @@ export default function LandingPage() {
                     </select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-bold">จำนวนบุตรกำลังพล (คน)</Label>
+                    <Label className="text-xs font-bold">จำนวนบุตรกำลังพล (คน • สูงสุด 3 ราย)</Label>
                     <Input
                       type="number"
                       min={0}
@@ -565,6 +703,57 @@ export default function LandingPage() {
                       onChange={(e) => setChildrenCount(Number(e.target.value))}
                       className="text-xs h-9 font-mono"
                     />
+                  </div>
+                </div>
+
+                {/* Conditional Options per PDF */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">ระดับทุนการศึกษา (ประมาณการ/คน)</Label>
+                    <select
+                      value={scholarshipTier}
+                      onChange={(e) => setScholarshipTier(e.target.value as any)}
+                      className="w-full h-8 rounded-md border border-input bg-background px-2 text-[11px]"
+                    >
+                      <option value="PRIMARY">{RTA_SCHOLARSHIP_RATES.PRIMARY.label}</option>
+                      <option value="SECONDARY">{RTA_SCHOLARSHIP_RATES.SECONDARY.label}</option>
+                      <option value="UNIVERSITY">{RTA_SCHOLARSHIP_RATES.UNIVERSITY.label}</option>
+                    </select>
+                  </div>
+                  <div className="flex flex-col justify-end gap-1.5 pb-0.5">
+                    {pdfLossCase !== "DEATH" && missionType !== "ROUTINE_SERVICE" && (
+                      <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={hospitalOver20Days}
+                          onChange={(e) => setHospitalOver20Days(e.target.checked)}
+                          className="rounded border-slate-300"
+                        />
+                        พักรักษาตัวเกิน 20 วัน (+10,000 บ.)
+                      </label>
+                    )}
+                    {missionType === "ROUTINE_SERVICE" && pdfLossCase !== "INJURY" && (
+                      <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={isTrainingOrRisk}
+                          onChange={(e) => setIsTrainingOrRisk(e.target.checked)}
+                          className="rounded border-slate-300"
+                        />
+                        กรณีฝึก / เสี่ยงภัย (300,000 บ.)
+                      </label>
+                    )}
+                    {missionType === "ROUTINE_SERVICE" && pdfLossCase === "INJURY" && rankCategory === "RANGER" && (
+                      <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={hospitalOver20Days}
+                          onChange={(e) => setHospitalOver20Days(e.target.checked)}
+                          className="rounded border-slate-300"
+                        />
+                        รักษาตัวเกิน 20 วัน (อส.ทพ. +2,000)
+                      </label>
+                    )}
                   </div>
                 </div>
 
@@ -592,7 +781,7 @@ export default function LandingPage() {
                       {formatCurrency(totalLumpSum)}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      สินไหมทดแทน + บำเหน็จตกทอด + ชดเชย 30 เท่า + กองทุน ทบ.
+                      {benefitCalc.lumpSumItems.length} รายการ (ทบ.{missionType === "SOUTHERN_BORDER" ? " / ทท." : ""}{rankCategory === "RANGER" ? " / กห." : ""})
                     </p>
                   </div>
 
@@ -606,7 +795,7 @@ export default function LandingPage() {
                       {formatCurrency(totalMonthly)}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      บำนาญพิเศษทายาทตลอดชีพ + เงินเพิ่ม พ.ส.ร. รายเดือน
+                      {benefitCalc.monthlyItems.length > 0 ? `${benefitCalc.monthlyItems.length} รายการ (ปลดพิการ / ดูแล ณ รพ.รร.6)` : "ไม่มีรายการรายเดือนในกรณีนี้"}
                     </p>
                   </div>
 
@@ -620,8 +809,59 @@ export default function LandingPage() {
                       {formatCurrency(totalAnnualScholarship)}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      ทุนการศึกษาบุตร ทบ. ({childrenCount} คน) จนจบปริญญาตรี
+                      {benefitCalc.annualItems.length > 0
+                        ? `ทุน ทบ.${missionType === "SOUTHERN_BORDER" ? " + ทท. จชต." : ""} (${Math.min(3, Math.max(0, childrenCount))} ราย)`
+                        : "ไม่มีทุนการศึกษาในกรณีนี้"}
                     </p>
+                  </div>
+                </div>
+
+                {/* Itemized Breakdown from Official PDF Table */}
+                <div className="rounded-md border border-slate-200 bg-white p-3.5 space-y-2 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+                    <span className="text-xs font-bold text-[#0f4c5c] flex items-center gap-1.5">
+                      <FileText className="h-3.5 w-3.5" />
+                      รายละเอียดรายการสิทธิ ({MISSION_META[missionType].label})
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      อ้างอิง: ตารางสรุปสิทธิ กำลังพล (จชต. / แผนป้องกันประเทศ / ปกติ)
+                    </span>
+                  </div>
+                  <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 text-[11px]">
+                    {[...benefitCalc.lumpSumItems, ...benefitCalc.monthlyItems, ...benefitCalc.annualItems].length === 0 ? (
+                      <p className="py-3 text-center text-slate-500">ไม่มีรายการสิทธิที่เป็นตัวเงินสำหรับเงื่อนไขที่เลือก</p>
+                    ) : (
+                      [...benefitCalc.lumpSumItems, ...benefitCalc.monthlyItems, ...benefitCalc.annualItems].map((item) => (
+                        <div key={item.id} className="py-1.5 flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`inline-block px-1.5 py-0 rounded text-[9px] font-bold ${
+                                  item.agency === "ทท."
+                                    ? "bg-amber-100 text-amber-800"
+                                    : item.agency === "กห."
+                                    ? "bg-indigo-100 text-indigo-800"
+                                    : "bg-teal-100 text-[#0f4c5c]"
+                                }`}
+                              >
+                                {item.agency}
+                              </span>
+                              <span className="font-semibold text-slate-800">{item.name}</span>
+                              {item.category === "MONTHLY" && (
+                                <span className="text-[9px] text-blue-700 font-medium">/เดือน</span>
+                              )}
+                              {item.category === "ANNUAL" && (
+                                <span className="text-[9px] text-emerald-700 font-medium">/ปี</span>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-slate-500 mt-0.5">{item.note}</p>
+                          </div>
+                          <span className="font-mono font-bold text-slate-900 whitespace-nowrap">
+                            {formatCurrency(item.amount)}
+                          </span>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
 
@@ -633,60 +873,77 @@ export default function LandingPage() {
                       <span>4. สิทธิประโยชน์มิใช่ตัวเงินและสิทธิด้านอื่นๆ (Non-Monetary Rights)</span>
                     </div>
                     <Badge variant="outline" className="text-[10px]">
-                      พิจารณาตามเกณฑ์
+                      {benefitCalc.nonMonetaryItems.length} รายการ
                     </Badge>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    <div className={`flex items-start gap-2 p-2.5 rounded-md border ${lossType === "INJURY" ? "bg-slate-100/50 opacity-60" : "bg-slate-50 dark:bg-slate-800"} border-slate-200 dark:border-slate-700`}>
-                      <HeartHandshake className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
-                      <div>
-                        <p className="font-semibold text-slate-900 dark:text-slate-100">สิทธิบรรจุทายาททดแทน 1 อัตรา</p>
-                        <p className="text-[11px] text-slate-500">
-                          {lossType === "INJURY" ? "ไม่มีสิทธิ (ใช้กรณีเสียชีวิต/ทุพพลภาพถาวร)" : "เข้ารับราชการในกองทัพบกเป็นกรณีพิเศษ"}
-                        </p>
-                      </div>
+                  {benefitCalc.nonMonetaryItems.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-2">
+                      ไม่มีสิทธิประโยชน์มิใช่ตัวเงินตามตารางสิทธิสำหรับภารกิจ{MISSION_META[missionType].shortLabel}ในกรณีนี้
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      {benefitCalc.nonMonetaryItems.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-start gap-2 bg-slate-50 p-2.5 rounded-md border border-slate-200"
+                        >
+                          <HeartHandshake className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
+                          <div>
+                            <p className="font-semibold text-slate-900">{item.name}</p>
+                            <p className="text-[11px] text-slate-500">{item.note}</p>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-
-                    <div className="flex items-start gap-2 bg-slate-50 dark:bg-slate-800 p-2.5 rounded-md border border-slate-200 dark:border-slate-700">
-                      <Shield className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
-                      <div>
-                        <p className="font-semibold text-slate-900 dark:text-slate-100">สิทธิการรักษาพยาบาลตลอดชีพ</p>
-                        <p className="text-[11px] text-slate-500">รพ.พระมงกุฎเกล้า / รพ.ค่าย สังกัด พบ.ทบ.</p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-start gap-2 bg-slate-50 dark:bg-slate-800 p-2.5 rounded-md border border-slate-200 dark:border-slate-700">
-                      <Award className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
-                      <div>
-                        <p className="font-semibold text-slate-900 dark:text-slate-100">สิทธิเหรียญพิทักษ์เสรีชน / บางระจัน / กล้าหาญ</p>
-                        <p className="text-[11px] text-slate-500">เสนอขอพระราชทานตามชั้นเกียรติยศ</p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-start gap-2 bg-slate-50 dark:bg-slate-800 p-2.5 rounded-md border border-slate-200 dark:border-slate-700">
-                      <Building className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
-                      <div>
-                        <p className="font-semibold text-slate-900 dark:text-slate-100">สิทธิกู้เคหะ ทบ. อัตราดอกเบี้ยพิเศษ</p>
-                        <p className="text-[11px] text-slate-500">สินเชื่อสวัสดิการเพื่อที่อยู่อาศัยทายาท</p>
-                      </div>
-                    </div>
-                  </div>
+                  )}
                 </div>
 
                 {/* Quick Print Certificate Banner */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-lg bg-teal-50/70 border border-teal-200/80 text-xs">
                   <div className="flex items-center gap-2 text-slate-800 font-medium">
                     <FileCheck className="h-4 w-4 text-[#0f4c5c] shrink-0" />
-                    <span>หนังสือรับรองสิทธิทางการพร้อมระบบลายน้ำ QR Code e-Verification</span>
+                    <span>พรีวิวและพิมพ์ใบประมาณการสิทธิ (A4) ตามแบบ ทบ.</span>
                   </div>
-                  <Link href="/documents" className="shrink-0">
-                    <Button size="sm" variant="outline" className="text-xs h-8 gap-1.5 border-[#0f4c5c]/30 bg-white text-[#0f4c5c] hover:bg-teal-50">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setShowEstimatePrintModal(true)}
+                      className="text-xs h-8 gap-1.5 bg-[#0f4c5c] hover:bg-[#0b3946] text-white font-semibold"
+                    >
                       <FileText className="h-3.5 w-3.5" />
-                      พิมพ์หนังสือรับรอง
+                      พรีวิว & พิมพ์ใบประมาณการ (A4)
                     </Button>
-                  </Link>
+                    <Link href="/documents" className="shrink-0">
+                      <Button size="sm" variant="outline" className="text-xs h-8 gap-1.5 border-[#0f4c5c]/30 bg-white text-[#0f4c5c] hover:bg-teal-50">
+                        <FileText className="h-3.5 w-3.5" />
+                        พิมพ์หนังสือรับรอง
+                      </Button>
+                    </Link>
+                  </div>
                 </div>
+
+                {/* Official A4 Benefit Estimate Preview & Print Modal */}
+                <BenefitEstimatePrintModal
+                  open={showEstimatePrintModal}
+                  onClose={() => setShowEstimatePrintModal(false)}
+                  missionType={missionType}
+                  personnelGroup={rankCategory}
+                  lossCase={pdfLossCase}
+                  rankLabel={selectedRank}
+                  unitLabel={selectedUnit}
+                  salary={effectiveSalary}
+                  salaryLevel={salaryLevel}
+                  salaryStep={salaryStep}
+                  compensationStep={compensationStep}
+                  compensationAmount={compensationAmount}
+                  normalYears={normalYears}
+                  multiplierYears={multiplierYears}
+                  appointmentDate={appointmentDate}
+                  childrenCount={childrenCount}
+                  result={benefitCalc}
+                />
               </div>
             </div>
           </div>
