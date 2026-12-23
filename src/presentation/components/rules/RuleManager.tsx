@@ -42,6 +42,8 @@ import {
 } from "@/presentation/components/ui/dialog";
 import { Search, X } from "lucide-react";
 import { DimensionChipsEditor } from "@/presentation/components/rules/DimensionChipsEditor";
+import { RtaSimulatorWorkbench } from "@/presentation/components/calculator/RtaSimulatorWorkbench";
+import { MISSION_META, type RtaMissionType } from "@/core/use-cases/estimation/RtaMissionBenefitMatrix";
 import { formatCurrency } from "@/presentation/lib/utils";
 import {
   Sliders,
@@ -72,6 +74,7 @@ import {
   Trash2,
   FilePlus2,
   Landmark,
+  Calculator,
 } from "lucide-react";
 
 // ============================================================================
@@ -126,6 +129,8 @@ export function RuleManager() {
   // Filters for Rule Table
   const [scopeFilter, setScopeFilter] = useState<string>("ALL");
   const [causeFilter, setCauseFilter] = useState<string>("ALL");
+  const [missionFilter, setMissionFilter] = useState<"ALL" | RtaMissionType>("ALL");
+  const [showSimulatorView, setShowSimulatorView] = useState<boolean>(false);
 
   // Master dimension options loaded from the server (extensible via API CRUD)
   const [missionOptions, setMissionOptions] = useState<DimensionOption[]>([]);
@@ -804,6 +809,13 @@ export function RuleManager() {
     const matchCat = r.category === selectedCategory;
     const matchScope = scopeFilter === "ALL" || !r.benefitScope || r.benefitScope === "BOTH" || r.benefitScope === scopeFilter;
     const matchCause = causeFilter === "ALL" || !r.causeType || r.causeType === "BOTH" || r.causeType === causeFilter;
+    const allowedMissions = r.conditions?.allowedMissions;
+    const matchMission =
+      missionFilter === "ALL" ||
+      !allowedMissions ||
+      allowedMissions.length === 0 ||
+      allowedMissions.includes("ALL") ||
+      allowedMissions.includes(missionFilter);
 
     // Search box: รหัสกฎเกณฑ์ / ชื่อสิทธิ / ข้อกฎหมาย / คำอธิบาย
     const q = searchQuery.trim().toLowerCase();
@@ -814,7 +826,7 @@ export function RuleManager() {
       r.legalBasis?.toLowerCase().includes(q) ||
       r.description?.toLowerCase().includes(q);
 
-    return matchCat && matchScope && matchCause && matchSearch;
+    return matchCat && matchScope && matchCause && matchMission && matchSearch;
   });
 
   return (
@@ -846,6 +858,19 @@ export function RuleManager() {
 
           <Button
             size="sm"
+            onClick={() => setShowSimulatorView((prev) => !prev)}
+            className={
+              showSimulatorView
+                ? "bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] text-white text-xs gap-1.5 shadow-sm font-bold border-0"
+                : "bg-[#0f4c5c] hover:bg-[#0b3946] text-white text-xs gap-1.5 shadow-sm font-bold border-0"
+            }
+          >
+            <Calculator className="h-4 w-4 text-amber-300" />
+            {showSimulatorView ? "ซ่อนตัวจำลอง 3 ภารกิจ" : "จำลองคำนวณตามตารางสิทธิ (3 ภารกิจ) & พิมพ์ A4"}
+          </Button>
+
+          <Button
+            size="sm"
             variant="outline"
             onClick={runSimulation}
             loading={simulating}
@@ -867,6 +892,14 @@ export function RuleManager() {
           </Button>
         </div>
       </div>
+
+      {showSimulatorView && (
+        <RtaSimulatorWorkbench
+          embedded
+          title="จำลองคำนวณตามตารางสิทธิ กห./ทบ./ทท. (3 ภารกิจ) & พิมพ์ใบประมาณการ A4"
+          subtitle="ใช้ข้อมูลและสูตรเดียวกับหน้าแบบฟอร์มจำลองการคำนวณสิทธิกำลังพล กองทัพบก (เบื้องต้น) และตารางเงินเดือน คำสั่ง กห. ที่ 160/2560"
+        />
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-card p-4 shadow-xs">
         <div className="sm:col-span-1">
@@ -988,8 +1021,36 @@ export function RuleManager() {
         })}
       </div>
 
-      {/* Scope & Cause Dimension Filters Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-card shadow-xs">
+      {/* Mission, Scope & Cause Dimension Filters Bar */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-card shadow-xs">
+        <div className="space-y-1">
+          <Label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+            <Target className="h-3.5 w-3.5 text-[#0f4c5c]" />
+            ตัวกรองมิติ: ประเภทภารกิจ (3 ภารกิจ)
+          </Label>
+          <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg text-[11px]">
+            {[
+              { id: "ALL" as const, label: "ทั้งหมด" },
+              { id: "ROUTINE_SERVICE" as const, label: "1.ปกติ" },
+              { id: "BORDER_DEFENSE" as const, label: "2.ชายแดน" },
+              { id: "SOUTHERN_BORDER" as const, label: "3.จชต." },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                title={t.id === "ALL" ? "ทุกภารกิจ" : MISSION_META[t.id].label}
+                onClick={() => setMissionFilter(t.id)}
+                className={`py-1 rounded font-bold transition-all ${missionFilter === t.id
+                  ? "bg-[#0f4c5c] text-white shadow-xs"
+                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                  }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="space-y-1">
           <Label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
             <Building className="h-3.5 w-3.5 text-emerald-600" />

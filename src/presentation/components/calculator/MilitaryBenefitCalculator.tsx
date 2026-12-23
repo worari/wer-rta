@@ -65,6 +65,7 @@ import {
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { BenefitClaimProposalModal } from "./BenefitClaimProposalModal";
+import { RtaSimulatorWorkbench } from "./RtaSimulatorWorkbench";
 
 const RANK_OPTIONS = [
   { value: "GENERAL", label: "พลเอก (พล.อ.)" },
@@ -93,6 +94,10 @@ export function MilitaryBenefitCalculator() {
   const searchParams = useSearchParams();
   const urlLossReportId = searchParams.get("lossReportId");
   const urlMilitaryId = searchParams.get("militaryId");
+
+  const [calculatorMode, setCalculatorMode] = useState<"MATRIX_3MISSION" | "ADVANCED_DB">(
+    urlLossReportId || urlMilitaryId ? "ADVANCED_DB" : "MATRIX_3MISSION"
+  );
 
   const [step, setStep] = useState(1);
   const [personnelList, setPersonnelList] = useState<MilitaryPersonnelRecord[]>([]);
@@ -901,12 +906,12 @@ export function MilitaryBenefitCalculator() {
   }, [lossReportsList, lossReportSearchTerm]);
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="space-y-6 max-w-7xl mx-auto">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
         <div>
           <div className="flex items-center gap-2">
-            <Calculator className="h-6 w-6 text-[#1b4332] dark:text-emerald-400" />
+            <Calculator className="h-6 w-6 text-[#0f4c5c] dark:text-emerald-400" />
             <div className="flex items-center gap-2">
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
                 ระบบคำนวณประมาณการสิทธิกำลังพล 4 หมวด
@@ -915,11 +920,11 @@ export function MilitaryBenefitCalculator() {
             </div>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            จำแนก 4 หมวดสิทธิ: 1.รับเงินครั้งเดียว • 2.รับเงินรายเดือน • 3.รับเงินรายปี • 4.สิทธิมิใช่ตัวเงิน
+            จำแนก 4 หมวดสิทธิ: 1.รับเงินครั้งเดียว • 2.รับเงินรายเดือน • 3.รับเงินรายปี • 4.สิทธิมิใช่ตัวเงิน (อ้างอิงตารางสิทธิ กห./ทบ./ทท. 3 ภารกิจ และคำสั่ง กห. ที่ 160/2560)
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link href="/loss-reports">
             <Button variant="outline" size="sm" className="text-xs gap-1.5 border-slate-300">
               <MapPinned className="h-3.5 w-3.5 text-amber-700" />
@@ -927,19 +932,56 @@ export function MilitaryBenefitCalculator() {
             </Button>
           </Link>
           <Link href="/claims">
-            <Button size="sm" className="text-xs gap-1.5 bg-[#1b4332] hover:bg-[#143426] text-white font-medium">
+            <Button size="sm" className="text-xs gap-1.5 bg-[#0f4c5c] hover:bg-[#0b3946] text-white font-medium">
               <Send className="h-3.5 w-3.5" />
               เสนอขอรับสิทธิ (Tab 7)
             </Button>
           </Link>
           <Link href="/rules">
             <Button variant="outline" size="sm" className="text-xs gap-1.5 border-slate-300">
-              <Sliders className="h-3.5 w-3.5 text-[#1b4332]" />
+              <Sliders className="h-3.5 w-3.5 text-[#0f4c5c]" />
               สูตรคำนวณ (Rules)
             </Button>
           </Link>
         </div>
       </div>
+
+      {/* Mode Switcher Bar — Unified RTA 3-Mission Matrix vs. DB-Linked Advanced Calculator */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <button
+          type="button"
+          onClick={() => setCalculatorMode("MATRIX_3MISSION")}
+          className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-xs sm:text-sm font-bold transition-all ${
+            calculatorMode === "MATRIX_3MISSION"
+              ? "bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] text-white shadow-sm"
+              : "text-slate-600 dark:text-slate-300 hover:bg-white/70"
+          }`}
+        >
+          <Calculator className="h-4 w-4" />
+          คำนวณตามตารางสิทธิ กห./ทบ./ทท. (3 ภารกิจ) &amp; พิมพ์ A4
+        </button>
+        <button
+          type="button"
+          onClick={() => setCalculatorMode("ADVANCED_DB")}
+          className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-xs sm:text-sm font-bold transition-all ${
+            calculatorMode === "ADVANCED_DB"
+              ? "bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] text-white shadow-sm"
+              : "text-slate-600 dark:text-slate-300 hover:bg-white/70"
+          }`}
+        >
+          <Database className="h-4 w-4" />
+          คำนวณจากฐานข้อมูลกำลังพล (Advanced Calculator)
+        </button>
+      </div>
+
+      {calculatorMode === "MATRIX_3MISSION" ? (
+        <RtaSimulatorWorkbench
+          embedded
+          title="ระบบคำนวณประมาณการสิทธิกำลังพล 4 หมวด (ตามตารางสิทธิ กห./ทบ./ทท.)"
+          subtitle="เลือกประเภทภารกิจ (1.ปกติ / 2.แผนป้องกันประเทศ / 3.จชต.) กรณีสูญเสีย ระดับเงินเดือน (160/2560) พ.ส.ร. และการปูนบำเหน็จพิเศษ (ข้อบังคับ กห. 2528) พร้อมพิมพ์ใบประมาณการ A4"
+        />
+      ) : (
+      <div className="space-y-6 max-w-5xl mx-auto">
 
       {/* Workflow Navigation Banner */}
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 p-2.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 text-xs">
@@ -2716,6 +2758,8 @@ export function MilitaryBenefitCalculator() {
           eSignatureName={eSignatureName}
           eSignaturePosition={eSignaturePosition}
         />
+      )}
+      </div>
       )}
     </div>
   );

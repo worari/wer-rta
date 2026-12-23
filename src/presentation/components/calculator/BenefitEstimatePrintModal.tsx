@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Printer, Type, Check, FileText, X, Award } from "lucide-react";
 import { Button } from "@/presentation/components/ui/button";
 import { Input } from "@/presentation/components/ui/input";
@@ -214,6 +215,20 @@ export function BenefitEstimatePrintModal({
     setPsrNote(initialPromotion.psrNote || "");
   }, [open, initialPromotion, salaryLevel, salaryStep]);
 
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, onClose]);
+
   const promoSalarySteps = getAvailableSalarySteps(promoLevel);
   const promoCompSteps = getAvailableCompensationSteps(promoLevel);
   const promoCompAmount = getCompensationAmount(promoLevel, promoCompStep);
@@ -357,16 +372,21 @@ export function BenefitEstimatePrintModal({
     textAlign: "center",
   };
 
-  return (
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-xs p-2 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="พรีวิวใบประมาณการสิทธิและสวัสดิการกำลังพล (A4)"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-slate-100 rounded-2xl shadow-2xl w-full max-w-5xl overflow-hidden flex flex-col max-h-[95vh] border border-slate-300">
+      <div className="bg-slate-100 rounded-2xl shadow-2xl w-full max-w-5xl overflow-hidden flex flex-col max-h-[92vh] border border-slate-300">
         {/* Top Modal Header */}
-        <div className="bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="shrink-0 bg-gradient-to-r from-[#0f4c5c] to-[#1e3a8a] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <FileText className="h-5 w-5 text-amber-300" />
             <div>
@@ -433,7 +453,7 @@ export function BenefitEstimatePrintModal({
         </div>
 
         {/* Optional Quick-Fill Bar */}
-        <div className="bg-white border-b border-slate-200 px-4 py-2.5 space-y-2 text-xs">
+        <div className="shrink-0 bg-white border-b border-slate-200 px-4 py-2.5 space-y-2 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
             <div className="sm:col-span-3">
               <label className="text-[10px] font-semibold text-slate-500">ยศ ชื่อ-สกุล (พิมพ์เพิ่มก่อนพิมพ์)</label>
@@ -998,6 +1018,7 @@ export function BenefitEstimatePrintModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
