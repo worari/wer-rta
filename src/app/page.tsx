@@ -17,7 +17,12 @@ import {
   RTA_SCHOLARSHIP_RATES,
   type RtaMissionType,
 } from "../core/use-cases/estimation/RtaMissionBenefitMatrix";
-import { BenefitEstimatePrintModal } from "../presentation/components/calculator/BenefitEstimatePrintModal";
+import {
+  BenefitEstimatePrintModal,
+  PROMOTION_RULE_OPTIONS,
+  PROMOTED_RANK_OPTIONS,
+  type SpecialPromotionData,
+} from "../presentation/components/calculator/BenefitEstimatePrintModal";
 import {
   SALARY_LEVEL_OPTIONS,
   getAvailableSalarySteps,
@@ -70,8 +75,69 @@ export default function LandingPage() {
   const [salaryStep, setSalaryStep] = useState<number>(26);
   const [compensationStep, setCompensationStep] = useState<number>(0);
   const [salary, setSalary] = useState<number>(() => getSalaryAmount("น.3", 26));
+  const [additionalPay, setAdditionalPay] = useState<number>(0);
   const compensationAmount = getCompensationAmount(salaryLevel, compensationStep);
-  const effectiveSalary = compensationAmount > 0 ? compensationAmount : salary;
+  const baseEffectiveSalary = compensationAmount > 0 ? compensationAmount : salary;
+  const effectiveSalary = baseEffectiveSalary + Math.max(0, Number(additionalPay) || 0);
+
+  // Special Promotion & พ.ส.ร. state (ข้อบังคับ กห. พ.ศ. 2528)
+  const [promoRuleCode, setPromoRuleCode] = useState<string>("5.2");
+  const [promoSteps, setPromoSteps] = useState<number>(7);
+  const [promotedRank, setPromotedRank] = useState<string>("ส.อ.");
+  const [promoSalaryLevel, setPromoSalaryLevel] = useState<string>("ป.1");
+  const [promoSalaryStep, setPromoSalaryStep] = useState<number>(7);
+  const [promoCompStep, setPromoCompStep] = useState<number>(0);
+  const [promoRuleNote, setPromoRuleNote] = useState<string>(PROMOTION_RULE_OPTIONS[2].note);
+  const [psrNote, setPsrNote] = useState<string>("");
+
+  const promoSalarySteps = getAvailableSalarySteps(promoSalaryLevel);
+  const promoCompSteps = getAvailableCompensationSteps(promoSalaryLevel);
+  const promoCompAmount = getCompensationAmount(promoSalaryLevel, promoCompStep);
+  const promoSalaryAmount = promoCompAmount > 0 ? promoCompAmount : getSalaryAmount(promoSalaryLevel, promoSalaryStep);
+
+  const handlePromoRuleChange = (code: string) => {
+    setPromoRuleCode(code);
+    const found = PROMOTION_RULE_OPTIONS.find((r) => r.code === code);
+    if (!found) return;
+    setPromoSteps(found.defaultSteps);
+    setPromoRuleNote(found.note);
+    if (code === "NONE") {
+      setPromotedRank("ไม่เลื่อน");
+    } else if (code === "5.1") {
+      setPromotedRank("ร.ต.");
+      setPromoSalaryLevel("น.1");
+      setPromoSalaryStep(1);
+      setPromoCompStep(0);
+    } else if (code === "5.2") {
+      setPromotedRank("ส.อ.");
+      setPromoSalaryLevel("ป.1");
+      setPromoSalaryStep(7);
+      setPromoCompStep(0);
+    } else if (code === "5.3") {
+      setPromotedRank("ส.อ.");
+      setPromoSalaryLevel("ป.1");
+      setPromoSalaryStep(5);
+      setPromoCompStep(0);
+    } else if (code === "5.5") {
+      setPromotedRank("ส.ท.");
+      setPromoSalaryLevel("ป.1");
+      setPromoSalaryStep(3);
+      setPromoCompStep(0);
+    }
+  };
+
+  const specialPromotionPayload: SpecialPromotionData = {
+    enabled: promoSteps > 0 || promoRuleCode !== "NONE",
+    steps: promoSteps,
+    ruleCode: promoRuleCode,
+    ruleNote: promoRuleNote,
+    promotedRank,
+    promotedSalaryLevel: promoSalaryLevel,
+    promotedSalaryStep: promoSalaryStep,
+    promotedCompStep: promoCompStep,
+    promotedSalaryAmount: promoSalaryAmount,
+    psrNote,
+  };
 
   const availableSalarySteps = getAvailableSalarySteps(salaryLevel);
   const availableCompSteps = getAvailableCompensationSteps(salaryLevel);
@@ -90,7 +156,11 @@ export default function LandingPage() {
     setSalary(getSalaryAmount(salaryLevel, step));
   };
   const [normalYears, setNormalYears] = useState<number>(16);
+  const [normalMonths, setNormalMonths] = useState<number>(0);
+  const [normalDays, setNormalDays] = useState<number>(0);
   const [multiplierYears, setMultiplierYears] = useState<number>(8);
+  const [multiplierMonths, setMultiplierMonths] = useState<number>(0);
+  const [multiplierDays, setMultiplierDays] = useState<number>(0);
 
   const [rankOptions, setRankOptions] = useState<{ value: string; label: string }[]>([]);
   const [unitOptions, setUnitOptions] = useState<string[]>([]);
@@ -246,20 +316,47 @@ export default function LandingPage() {
     })();
   }, []);
 
-  // When appointment date changes, compute normal service years from date of commission to today
+  // When appointment date changes, compute normal service time (ปี/เดือน/วัน) from commission date to today
   useEffect(() => {
     if (!appointmentDate) return;
     const start = new Date(appointmentDate);
     if (Number.isNaN(start.getTime())) return;
     const today = new Date();
-    const years = (today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24 * 365.25);
-    if (years > 0) {
-      setNormalYears(Number(years.toFixed(1)));
+    if (today < start) return;
+
+    let y = today.getFullYear() - start.getFullYear();
+    let m = today.getMonth() - start.getMonth();
+    let d = today.getDate() - start.getDate();
+
+    if (d < 0) {
+      m -= 1;
+      const prevMonthDays = new Date(today.getFullYear(), today.getMonth(), 0).getDate();
+      d += prevMonthDays;
     }
+    if (m < 0) {
+      y -= 1;
+      m += 12;
+    }
+
+    setNormalYears(Math.max(0, y));
+    setNormalMonths(Math.max(0, m));
+    setNormalDays(Math.max(0, d));
   }, [appointmentDate]);
 
+  // Exact combined service duration (30 days = 1 month, 12 months = 1 year)
+  const rawTotalDays = (normalDays || 0) + (multiplierDays || 0);
+  const carryMonthsFromDays = Math.floor(rawTotalDays / 30);
+  const totalServiceDays = rawTotalDays % 30;
+  const rawTotalMonths = (normalMonths || 0) + (multiplierMonths || 0) + carryMonthsFromDays;
+  const carryYearsFromMonths = Math.floor(rawTotalMonths / 12);
+  const totalServiceMonths = rawTotalMonths % 12;
+  const totalServiceYears = (normalYears || 0) + (multiplierYears || 0) + carryYearsFromMonths;
+
+  const normalYearsFloat = (normalYears || 0) + (normalMonths || 0) / 12 + (normalDays || 0) / 365;
+  const multiplierYearsFloat = (multiplierYears || 0) + (multiplierMonths || 0) / 12 + (multiplierDays || 0) / 365;
+
   // Calculations driven directly by official PDF matrix (ตารางสรุปสิทธิ กำลังพล จชต.)
-  const totalYears = normalYears + multiplierYears;
+  const totalYears = totalServiceYears;
   const pdfLossCase =
     lossType === "KIA_COMBAT" || lossType === "DUTY_DEATH"
       ? "DEATH"
@@ -272,8 +369,8 @@ export default function LandingPage() {
     personnelGroup: rankCategory,
     lossCase: pdfLossCase,
     salary: effectiveSalary,
-    normalYears,
-    multiplierYears,
+    normalYears: normalYearsFloat,
+    multiplierYears: multiplierYearsFloat,
     childrenCount,
     hospitalOver20Days,
     isTrainingOrRisk,
@@ -417,8 +514,8 @@ export default function LandingPage() {
         </section>
 
         {/* Real-time Interactive Fast Benefit Estimator for Royal Thai Army */}
-        <section id="fast-calculator" className="py-6 px-4 sm:px-6 max-w-6xl mx-auto">
-          <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8 shadow-md relative">
+        <section id="fast-calculator" className="py-6 px-4 sm:px-6 max-w-7xl mx-auto">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 lg:p-7 shadow-md relative">
             {/* Header Badge */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4 mb-6">
               <div>
@@ -440,9 +537,9 @@ export default function LandingPage() {
               </Badge>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Input Controls (Left Column) */}
-              <div className="lg:col-span-5 space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 lg:items-start">
+              {/* Input Controls (Left Column — balanced 6/6 on desktop, full width on mobile) */}
+              <div className="lg:col-span-6 space-y-3.5">
                 {/* Mission Type Selector (3 Types from PDF) */}
                 <div className="space-y-1.5">
                   <Label className="text-xs font-bold text-slate-700">
@@ -467,6 +564,33 @@ export default function LandingPage() {
                   <p className="text-[10px] text-slate-500">
                     {MISSION_META[missionType].description}
                   </p>
+                </div>
+
+                {/* Loss Type Selector Tabs (same style as Mission Type, placed right after it) */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold text-slate-700">
+                    กรณีความสูญเสียจากการปฏิบัติหน้าที่
+                  </Label>
+                  <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-md border border-slate-200">
+                    {[
+                      { id: "KIA_COMBAT", label: "เสียชีวิต" },
+                      { id: "DISABILITY", label: "พิการทุพพลภาพ" },
+                      { id: "INJURY", label: "บาดเจ็บ" },
+                    ].map((lt) => (
+                      <button
+                        key={lt.id}
+                        type="button"
+                        onClick={() => setLossType(lt.id as any)}
+                        className={`text-[11px] font-semibold py-1.5 px-1 rounded transition-colors leading-tight ${
+                          (lt.id === "KIA_COMBAT" ? lossType === "KIA_COMBAT" || lossType === "DUTY_DEATH" : lossType === lt.id)
+                            ? "bg-[#1e3a8a] text-white shadow-xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        {lt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {/* Category Rank Tabs */}
@@ -613,88 +737,280 @@ export default function LandingPage() {
                       </span>
                     )}
                   </p>
+
+                  {/* พ.ส.ร. / เงินเพิ่ม & ยอดรวมเงินเดือน */}
+                  <div className="col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 mt-1 border-t border-slate-200">
+                    <div className="space-y-0.5">
+                      <Label className="text-[10px] font-bold text-[#0f4c5c]">
+                        พ.ส.ร. หรือ เงินเพิ่ม (บาท/เดือน)
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        value={additionalPay}
+                        onChange={(e) => setAdditionalPay(Math.max(0, Number(e.target.value) || 0))}
+                        placeholder="0"
+                        className="h-8 text-xs font-mono bg-white"
+                      />
+                    </div>
+                    <div className="space-y-0.5">
+                      <Label className="text-[10px] font-bold text-emerald-800">
+                        รวมเงินเดือน + พ.ส.ร./เงินเพิ่ม
+                      </Label>
+                      <div className="h-8 px-2.5 rounded-md border border-emerald-300 bg-emerald-50 flex items-center justify-between text-xs font-bold text-emerald-900 font-mono">
+                        <span>รวม</span>
+                        <span>{formatCurrency(effectiveSalary)} บาท</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Service Years & Combat Multipliers */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
+                {/* การปูนบำเหน็จพิเศษ และ พ.ส.ร. (ข้อบังคับ กห. พ.ศ. 2528) */}
+                <div className="space-y-2 p-2.5 rounded-lg bg-amber-50/60 border border-amber-200/80">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-[11px] font-bold text-[#0f4c5c] flex items-center gap-1">
+                      <Award className="h-3.5 w-3.5 text-amber-600" />
+                      การปูนบำเหน็จพิเศษ และ พ.ส.ร. (ข้อบังคับ กห. พ.ศ. 2528)
+                    </Label>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] font-semibold text-slate-600">หลักเกณฑ์ข้อบังคับ กห.</Label>
+                    <select
+                      value={promoRuleCode}
+                      onChange={(e) => handlePromoRuleChange(e.target.value)}
+                      className="w-full h-8 rounded-md border border-slate-300 bg-white px-2 text-[11px]"
+                    >
+                      {PROMOTION_RULE_OPTIONS.map((opt) => (
+                        <option key={opt.code} value={opt.code}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-0.5">
+                      <Label className="text-[10px] font-semibold text-slate-600">ปูนบำเหน็จพิเศษ (กี่ชั้น)</Label>
+                      <select
+                        value={promoSteps}
+                        onChange={(e) => setPromoSteps(Number(e.target.value))}
+                        className="w-full h-8 rounded-md border border-slate-300 bg-white px-2 text-xs"
+                      >
+                        <option value={0}>(ไม่ปูน) 0 ชั้น</option>
+                        {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => (
+                          <option key={s} value={s}>
+                            {s} ชั้น
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-0.5">
+                      <Label className="text-[10px] font-semibold text-slate-600">แต่งตั้ง/เลื่อนชั้นยศ เป็น</Label>
+                      <select
+                        value={promotedRank}
+                        onChange={(e) => setPromotedRank(e.target.value)}
+                        className="w-full h-8 rounded-md border border-slate-300 bg-white px-2 text-xs"
+                      >
+                        {PROMOTED_RANK_OPTIONS.map((rk) => (
+                          <option key={rk} value={rk}>
+                            {rk}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="space-y-0.5">
+                      <Label className="text-[10px] font-semibold text-slate-600">ระดับใหม่</Label>
+                      <select
+                        value={promoSalaryLevel}
+                        onChange={(e) => {
+                          const lv = e.target.value;
+                          setPromoSalaryLevel(lv);
+                          const st = getAvailableSalarySteps(lv);
+                          setPromoSalaryStep(st[0] ?? 1);
+                          setPromoCompStep(0);
+                        }}
+                        className="w-full h-8 rounded-md border border-slate-300 bg-white px-1.5 text-xs font-semibold"
+                      >
+                        {SALARY_LEVEL_OPTIONS.map((lv) => (
+                          <option key={lv} value={lv}>
+                            {lv}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-0.5">
+                      <Label className="text-[10px] font-semibold text-slate-600">ขั้นเงินเดือน</Label>
+                      <select
+                        value={promoSalaryStep}
+                        onChange={(e) => setPromoSalaryStep(Number(e.target.value))}
+                        className="w-full h-8 rounded-md border border-slate-300 bg-white px-1.5 text-xs font-mono"
+                      >
+                        {promoSalarySteps.map((st) => (
+                          <option key={st} value={st}>
+                            ขั้น {formatSalaryStep(st)} ({getSalaryAmount(promoSalaryLevel, st).toLocaleString("th-TH")})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-0.5">
+                      <Label className="text-[10px] font-semibold text-slate-600">เยียวยา</Label>
+                      <select
+                        value={promoCompStep}
+                        onChange={(e) => setPromoCompStep(Number(e.target.value))}
+                        className="w-full h-8 rounded-md border border-slate-300 bg-white px-1.5 text-xs font-mono"
+                      >
+                        {promoCompSteps.map((st) => (
+                          <option key={st} value={st}>
+                            {st === 0 ? "0 (ไม่มี)" : `ขั้น ${formatSalaryStep(st)} (${getCompensationAmount(promoSalaryLevel, st).toLocaleString("th-TH")})`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] bg-white px-2.5 py-1.5 rounded border border-amber-200">
+                    <span className="text-slate-600 font-medium">จำนวนเงินหลังปูนบำเหน็จ:</span>
+                    <span className="font-mono font-bold text-[#0f4c5c]">
+                      {specialPromotionPayload.enabled ? `${formatCurrency(promoSalaryAmount)} บาท` : "-"}
+                    </span>
+                  </div>
+                  <Input
+                    value={psrNote}
+                    onChange={(e) => setPsrNote(e.target.value)}
+                    placeholder="หมายเหตุ พ.ส.ร. / อื่นๆ เช่น (ไม่อยู่ในห้วงการเป็นพลอาสาพิเศษ...)"
+                    className="h-7 text-[11px] bg-white"
+                  />
+                </div>
+
+                {/* Service Time (วันบรรจุ + ปกติ ปี/เดือน/วัน + ทวีคูณ ปี/เดือน/วัน + รวม) */}
+                <div className="space-y-2.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  <div className="space-y-1">
                     <Label className="text-xs font-bold">วันบรรจุ (วันที่เข้ารับราชการ)</Label>
                     <Input
                       type="date"
                       value={appointmentDate}
                       onChange={(e) => setAppointmentDate(e.target.value)}
-                      className="text-xs h-9"
+                      className="text-xs h-8 bg-white"
                     />
                     <p className="text-[10px] text-muted-foreground">
-                      คำนวณเวลาราชการปกติ (ปี) อัตโนมัติจากวันบรรจุถึงวันนี้
+                      คำนวณเวลาราชการปกติ (ปี / เดือน / วัน) อัตโนมัติจากวันบรรจุถึงวันนี้
                     </p>
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-bold">เวลาราชการปกติ (ปี)</Label>
-                    <Input
-                      type="number"
-                      value={normalYears}
-                      onChange={(e) => setNormalYears(Number(e.target.value))}
-                      className="text-xs h-9 font-mono"
-                    />
+
+                  {/* เวลาราชการปกติ (ปี / เดือน / วัน) */}
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-bold text-slate-700">เวลาราชการปกติ (ปี / เดือน / วัน)</Label>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">ปี</span>
+                        <Input
+                          type="number"
+                          min={0}
+                          value={normalYears}
+                          onChange={(e) => setNormalYears(Math.max(0, Number(e.target.value) || 0))}
+                          className="text-xs h-8 font-mono text-center bg-white"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">เดือน</span>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={11}
+                          value={normalMonths}
+                          onChange={(e) => setNormalMonths(Math.max(0, Math.min(11, Number(e.target.value) || 0)))}
+                          className="text-xs h-8 font-mono text-center bg-white"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">วัน</span>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={30}
+                          value={normalDays}
+                          onChange={(e) => setNormalDays(Math.max(0, Math.min(30, Number(e.target.value) || 0)))}
+                          className="text-xs h-8 font-mono text-center bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* เวลาราชการทวีคูณ (ปี / เดือน / วัน) */}
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                      <Flame className="h-3 w-3 text-amber-500" />
+                      เวลาราชการทวีคูณ (ปี / เดือน / วัน)
+                    </Label>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">ปี</span>
+                        <Input
+                          type="number"
+                          min={0}
+                          value={multiplierYears}
+                          onChange={(e) => setMultiplierYears(Math.max(0, Number(e.target.value) || 0))}
+                          className="text-xs h-8 font-mono text-center bg-white"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">เดือน</span>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={11}
+                          value={multiplierMonths}
+                          onChange={(e) => setMultiplierMonths(Math.max(0, Math.min(11, Number(e.target.value) || 0)))}
+                          className="text-xs h-8 font-mono text-center bg-white"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">วัน</span>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={30}
+                          value={multiplierDays}
+                          onChange={(e) => setMultiplierDays(Math.max(0, Math.min(30, Number(e.target.value) || 0)))}
+                          className="text-xs h-8 font-mono text-center bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* รวมเวลาราชการทั้งหมด */}
+                  <div className="flex items-center justify-between px-2.5 py-1.5 rounded-md bg-teal-50 border border-teal-200 text-xs">
+                    <span className="font-bold text-[#0f4c5c]">รวมเวลาราชการทั้งหมด:</span>
+                    <span className="font-mono font-bold text-[#0f4c5c]">
+                      {totalServiceYears} ปี {totalServiceMonths} เดือน {totalServiceDays} วัน
+                    </span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-bold flex items-center gap-1">
-                      <Flame className="h-3 w-3 text-amber-500" />
-                      เวลาราชการทวีคูณ (ปี)
+                {/* Unit Autocomplete + Children Count */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-8 space-y-1.5">
+                    <Label className="text-xs font-bold block truncate" title="หน่วยสังกัดกองทัพบก (พิมพ์ค้นหา/กรอกเองได้)">
+                      หน่วยสังกัดกองทัพบก
                     </Label>
                     <Input
-                      type="number"
-                      value={multiplierYears}
-                      onChange={(e) => setMultiplierYears(Number(e.target.value))}
-                      className="text-xs h-9 font-mono"
+                      list="rta-unit-autocomplete-list"
+                      value={selectedUnit}
+                      onChange={(e) => setSelectedUnit(e.target.value)}
+                      placeholder="พิมพ์ชื่อหน่วย เช่น ร.19 พัน.1..."
+                      aria-label="หน่วยสังกัดกองทัพบก"
+                      className="text-xs h-9 bg-white"
                     />
+                    <datalist id="rta-unit-autocomplete-list">
+                      {unitOptions.map((u) => (
+                        <option key={u} value={u} />
+                      ))}
+                    </datalist>
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-bold">หน่วยสังกัดกองทัพบก</Label>
-                    {unitOptions.length > 0 ? (
-                      <select
-                        value={selectedUnit}
-                        onChange={(e) => setSelectedUnit(e.target.value)}
-                        aria-label="หน่วยสังกัดกองทัพบก"
-                        className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-xs shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                      >
-                        {unitOptions.map((u) => (
-                          <option key={u} value={u}>
-                            {u}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <Input
-                        value={selectedUnit}
-                        onChange={(e) => setSelectedUnit(e.target.value)}
-                        className="text-xs h-9"
-                      />
-                    )}
-                  </div>
-                </div>
-
-                {/* Incident Loss Type & Children Count */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-bold">กรณีความสูญเสียจากการปฏิบัติหน้าที่</Label>
-                    <select
-                      value={lossType}
-                      onChange={(e) => setLossType(e.target.value as any)}
-                      aria-label="กรณีความสูญเสียจากการปฏิบัติหน้าที่"
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-xs shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    >
-                      <option value="KIA_COMBAT">เสียชีวิต</option>
-                      <option value="DISABILITY">พิการทุพพลภาพ</option>
-                      <option value="INJURY">บาดเจ็บ</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-bold">จำนวนบุตรกำลังพล (คน • สูงสุด 3 ราย)</Label>
+                  <div className="sm:col-span-4 space-y-1.5">
+                    <Label className="text-xs font-bold block truncate" title="จำนวนบุตรกำลังพล (สูงสุด 3 ราย)">
+                      จำนวนบุตร (คน)
+                    </Label>
                     <Input
                       type="number"
                       min={0}
@@ -768,8 +1084,8 @@ export default function LandingPage() {
                 </div>
               </div>
 
-              {/* Real-time 4-Category Results Breakdown (Right Column) */}
-              <div className="lg:col-span-7 space-y-4">
+              {/* Real-time 4-Category Results Breakdown (Right Column — sticky on desktop so zero empty gap!) */}
+              <div className="lg:col-span-6 space-y-4 lg:sticky lg:top-20">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {/* Category 1 Card */}
                   <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-1 shadow-xs border-l-4 border-l-amber-600">
@@ -827,7 +1143,7 @@ export default function LandingPage() {
                       อ้างอิง: ตารางสรุปสิทธิ กำลังพล (จชต. / แผนป้องกันประเทศ / ปกติ)
                     </span>
                   </div>
-                  <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 text-[11px]">
+                  <div className="max-h-64 lg:max-h-[380px] overflow-y-auto divide-y divide-slate-100 text-[11px]">
                     {[...benefitCalc.lumpSumItems, ...benefitCalc.monthlyItems, ...benefitCalc.annualItems].length === 0 ? (
                       <p className="py-3 text-center text-slate-500">ไม่มีรายการสิทธิที่เป็นตัวเงินสำหรับเงื่อนไขที่เลือก</p>
                     ) : (
@@ -933,16 +1249,25 @@ export default function LandingPage() {
                   lossCase={pdfLossCase}
                   rankLabel={selectedRank}
                   unitLabel={selectedUnit}
-                  salary={effectiveSalary}
+                  salary={baseEffectiveSalary}
+                  additionalPay={additionalPay}
                   salaryLevel={salaryLevel}
                   salaryStep={salaryStep}
                   compensationStep={compensationStep}
                   compensationAmount={compensationAmount}
                   normalYears={normalYears}
+                  normalMonths={normalMonths}
+                  normalDays={normalDays}
                   multiplierYears={multiplierYears}
+                  multiplierMonths={multiplierMonths}
+                  multiplierDays={multiplierDays}
+                  totalYears={totalServiceYears}
+                  totalMonths={totalServiceMonths}
+                  totalDays={totalServiceDays}
                   appointmentDate={appointmentDate}
                   childrenCount={childrenCount}
                   result={benefitCalc}
+                  initialPromotion={specialPromotionPayload}
                 />
               </div>
             </div>

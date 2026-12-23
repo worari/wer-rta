@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useRef, useState } from "react";
-import { Printer, Type, Check, FileText, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Printer, Type, Check, FileText, X, Award } from "lucide-react";
 import { Button } from "@/presentation/components/ui/button";
 import { Input } from "@/presentation/components/ui/input";
 import {
@@ -12,6 +12,75 @@ import {
   type RtaMissionType,
   type RtaPersonnelGroup,
 } from "@/core/use-cases/estimation/RtaMissionBenefitMatrix";
+import {
+  SALARY_LEVEL_OPTIONS,
+  getAvailableSalarySteps,
+  getAvailableCompensationSteps,
+  getSalaryAmount,
+  getCompensationAmount,
+  formatSalaryStep,
+} from "@/presentation/lib/salary-scale";
+
+export interface SpecialPromotionData {
+  enabled: boolean;
+  steps: number; // 0..9
+  ruleCode: string;
+  ruleNote: string;
+  promotedRank: string;
+  promotedSalaryLevel: string;
+  promotedSalaryStep: number;
+  promotedCompStep: number;
+  promotedSalaryAmount: number;
+  psrNote: string;
+}
+
+export const PROMOTION_RULE_OPTIONS = [
+  {
+    code: "NONE",
+    label: "ไม่ปูนบำเหน็จพิเศษ",
+    defaultSteps: 0,
+    note: "",
+  },
+  {
+    code: "5.1",
+    label: "ข้อ 5.1 สู้รบ/ต่อสู้ เสียชีวิตหรือทุพพลภาพ (ไม่เกิน 9 ชั้น)",
+    defaultSteps: 9,
+    note: 'ข้อบังคับ กห.ฯ ข้อ 5.1 "สู้รบหรือต่อสู้จนเสียชีวิต/ทุพพลภาพ" เลื่อนไม่เกิน 9 ชั้น (ต่ำกว่า น.1 ชั้น 1 ให้ปรับเป็น น.1 ชั้น 1 และแต่งตั้งยศ ร.ต.)',
+  },
+  {
+    code: "5.2",
+    label: "ข้อ 5.2 กระทำของข้าศึก/ระเบิด/แก๊สพิษ (ไม่เกิน 7 ชั้น)",
+    defaultSteps: 7,
+    note: 'ข้อบังคับ กห.ฯ ข้อ 5.2 "เสียชีวิต/ทุพพลภาพจากการกระทำของข้าศึกหรือศัตรูฯ" เลื่อนไม่เกิน 7 ชั้นเงินเดือน (ต่ำกว่า ป.1 ชั้น 7 ให้ปรับเป็น ป.1 ชั้น 7 และแต่งตั้งยศ ส.อ.)',
+  },
+  {
+    code: "5.3",
+    label: "ข้อ 5.3 ปฏิบัติราชการในเวลาเหตุฉุกเฉินอื่น (ไม่เกิน 5 ชั้น)",
+    defaultSteps: 5,
+    note: 'ข้อบังคับ กห.ฯ ข้อ 5.3 "ปฏิบัติราชการในเวลาเหตุฉุกเฉินนอกกรณี 5.1 และ 5.2" เลื่อนไม่เกิน 5 ชั้น (ต่ำกว่า ป.1 ชั้น 5 ปรับเป็น ป.1 ชั้น 5 ยศ ส.อ.)',
+  },
+  {
+    code: "5.4",
+    label: "ข้อ 5.4 พ.ส.ร. / เงินรางวัลสำหรับการสู้รบ (ไม่เกิน 4 ชั้น)",
+    defaultSteps: 2,
+    note: 'ข้อบังคับ กห.ฯ ข้อ 5.4 ได้รับเงินเพิ่มพิเศษสำหรับการสู้รบ (พ.ส.ร.) หรือเงินรางวัลสำหรับการสู้รบ ไม่เกิน 4 ชั้น',
+  },
+  {
+    code: "5.5",
+    label: "ข้อ 5.5 ป่วยเจ็บเสียชีวิต/ทุพพลภาพ มิใช่ข้าศึก (ไม่เกิน 3 ชั้น)",
+    defaultSteps: 3,
+    note: 'ข้อบังคับ กห.ฯ ข้อ 5.5 "ป่วยเจ็บเสียชีวิตหรือทุพพลภาพ มิได้สู้รบ มิใช่ข้าศึก" เลื่อนไม่เกิน 3 ชั้น (ต่ำกว่า ป.1 ชั้น 3 ปรับเป็น ป.1 ชั้น 3 ยศ ส.ท.)',
+  },
+];
+
+export const PROMOTED_RANK_OPTIONS = [
+  "ไม่เลื่อน",
+  "ส.ต.", "ส.ท.", "ส.อ.",
+  "จ.ส.ต.", "จ.ส.ท.", "จ.ส.อ.", "จ.ส.อ.(พิเศษ)",
+  "ร.ต.", "ร.ท.", "ร.อ.",
+  "พ.ต.", "พ.ท.", "พ.อ.", "พ.อ.(พิเศษ)",
+  "พล.ต.", "พล.ท.", "พล.อ.",
+];
 
 export interface BenefitEstimatePrintModalProps {
   open: boolean;
@@ -22,15 +91,24 @@ export interface BenefitEstimatePrintModalProps {
   rankLabel: string;
   unitLabel: string;
   salary: number;
+  additionalPay?: number;
   salaryLevel?: string;
   salaryStep?: number;
   compensationStep?: number;
   compensationAmount?: number;
   normalYears: number;
+  normalMonths?: number;
+  normalDays?: number;
   multiplierYears: number;
+  multiplierMonths?: number;
+  multiplierDays?: number;
+  totalYears?: number;
+  totalMonths?: number;
+  totalDays?: number;
   appointmentDate?: string;
   childrenCount: number;
   result: RtaMissionBenefitResult;
+  initialPromotion?: SpecialPromotionData;
 }
 
 const THAI_DIGITS = ["๐", "๑", "๒", "๓", "๔", "๕", "๖", "๗", "๘", "๙"];
@@ -85,15 +163,24 @@ export function BenefitEstimatePrintModal({
   rankLabel,
   unitLabel,
   salary,
+  additionalPay = 0,
   salaryLevel,
   salaryStep,
   compensationStep,
   compensationAmount,
   normalYears,
+  normalMonths,
+  normalDays,
   multiplierYears,
+  multiplierMonths,
+  multiplierDays,
+  totalYears,
+  totalMonths,
+  totalDays,
   appointmentDate,
   childrenCount,
   result,
+  initialPromotion,
 }: BenefitEstimatePrintModalProps) {
   const printRef = useRef<HTMLDivElement>(null);
   const [fontSizePt, setFontSizePt] = useState<11 | 12 | 13>(12);
@@ -103,10 +190,64 @@ export function BenefitEstimatePrintModal({
   const [fullName, setFullName] = useState("");
   const [fieldUnit, setFieldUnit] = useState(unitLabel);
   const [incidentDateStr, setIncidentDateStr] = useState("");
-  const [promotionSteps, setPromotionSteps] = useState(
-    missionType === "ROUTINE_SERVICE" || lossCase === "INJURY" ? "ไม่ปูน" : "ตามพฤติกรรม"
-  );
   const [summaryBehavior, setSummaryBehavior] = useState("");
+
+  // Special Promotion & พ.ส.ร. state (synced when modal opens or props change)
+  const [promoRuleCode, setPromoRuleCode] = useState<string>(initialPromotion?.ruleCode || "NONE");
+  const [promoSteps, setPromoSteps] = useState<number>(initialPromotion?.steps ?? 0);
+  const [promotedRank, setPromotedRank] = useState<string>(initialPromotion?.promotedRank || "ไม่เลื่อน");
+  const [promoLevel, setPromoLevel] = useState<string>(initialPromotion?.promotedSalaryLevel || salaryLevel || "ป.1");
+  const [promoStep, setPromoStep] = useState<number>(initialPromotion?.promotedSalaryStep ?? salaryStep ?? 7);
+  const [promoCompStep, setPromoCompStep] = useState<number>(initialPromotion?.promotedCompStep ?? 0);
+  const [promoNote, setPromoNote] = useState<string>(initialPromotion?.ruleNote || "");
+  const [psrNote, setPsrNote] = useState<string>(initialPromotion?.psrNote || "");
+
+  useEffect(() => {
+    if (!open || !initialPromotion) return;
+    setPromoRuleCode(initialPromotion.ruleCode || "NONE");
+    setPromoSteps(initialPromotion.steps ?? 0);
+    setPromotedRank(initialPromotion.promotedRank || "ไม่เลื่อน");
+    setPromoLevel(initialPromotion.promotedSalaryLevel || salaryLevel || "ป.1");
+    setPromoStep(initialPromotion.promotedSalaryStep ?? salaryStep ?? 7);
+    setPromoCompStep(initialPromotion.promotedCompStep ?? 0);
+    setPromoNote(initialPromotion.ruleNote || "");
+    setPsrNote(initialPromotion.psrNote || "");
+  }, [open, initialPromotion, salaryLevel, salaryStep]);
+
+  const promoSalarySteps = getAvailableSalarySteps(promoLevel);
+  const promoCompSteps = getAvailableCompensationSteps(promoLevel);
+  const promoCompAmount = getCompensationAmount(promoLevel, promoCompStep);
+  const promoBaseAmount = getSalaryAmount(promoLevel, promoStep);
+  const promoDisplayAmount = promoCompAmount > 0 ? promoCompAmount : promoBaseAmount;
+  const isPromoActive = promoSteps > 0 || promoRuleCode !== "NONE";
+
+  const handlePromoRuleChange = (code: string) => {
+    setPromoRuleCode(code);
+    const found = PROMOTION_RULE_OPTIONS.find((r) => r.code === code);
+    if (found) {
+      setPromoSteps(found.defaultSteps);
+      setPromoNote(found.note);
+      if (code === "NONE") {
+        setPromotedRank("ไม่เลื่อน");
+      } else if (code === "5.1" && promotedRank === "ไม่เลื่อน") {
+        setPromotedRank("ร.ต.");
+        setPromoLevel("น.1");
+        setPromoStep(1);
+      } else if (code === "5.2" && promotedRank === "ไม่เลื่อน") {
+        setPromotedRank("ส.อ.");
+        setPromoLevel("ป.1");
+        setPromoStep(7);
+      } else if (code === "5.3" && promotedRank === "ไม่เลื่อน") {
+        setPromotedRank("ส.อ.");
+        setPromoLevel("ป.1");
+        setPromoStep(5);
+      } else if (code === "5.5" && promotedRank === "ไม่เลื่อน") {
+        setPromotedRank("ส.ท.");
+        setPromoLevel("ป.1");
+        setPromoStep(3);
+      }
+    }
+  };
 
   if (!open) return null;
 
@@ -120,15 +261,25 @@ export function BenefitEstimatePrintModal({
 
   const maxRows = Math.max(inArmyItems.length, outsideArmyItems.length, 1);
 
-  const totalServiceYearsFloat = Math.max(0, (normalYears || 0) + (multiplierYears || 0));
-  const totalWholeYears = Math.floor(totalServiceYearsFloat);
-  const totalRemainMonths = Math.round((totalServiceYearsFloat - totalWholeYears) * 12);
-
   const normWholeYears = Math.floor(Math.max(0, normalYears || 0));
-  const normRemainMonths = Math.round((Math.max(0, normalYears || 0) - normWholeYears) * 12);
+  const normRemainMonths = normalMonths ?? Math.round((Math.max(0, normalYears || 0) - normWholeYears) * 12);
+  const normRemainDays = normalDays ?? 0;
 
   const multWholeYears = Math.floor(Math.max(0, multiplierYears || 0));
-  const multRemainMonths = Math.round((Math.max(0, multiplierYears || 0) - multWholeYears) * 12);
+  const multRemainMonths = multiplierMonths ?? Math.round((Math.max(0, multiplierYears || 0) - multWholeYears) * 12);
+  const multRemainDays = multiplierDays ?? 0;
+
+  const sumDaysRaw = normRemainDays + multRemainDays;
+  const sumCarryMonths = Math.floor(sumDaysRaw / 30);
+  const sumDaysCalc = sumDaysRaw % 30;
+  const sumMonthsRaw = normRemainMonths + multRemainMonths + sumCarryMonths;
+  const sumCarryYears = Math.floor(sumMonthsRaw / 12);
+  const sumMonthsCalc = sumMonthsRaw % 12;
+  const sumYearsCalc = normWholeYears + multWholeYears + sumCarryYears;
+
+  const totalWholeYears = totalYears ?? sumYearsCalc;
+  const totalRemainMonths = totalMonths ?? sumMonthsCalc;
+  const totalRemainDays = totalDays ?? sumDaysCalc;
 
   const hasSuccession = result.nonMonetaryItems.some((i) => i.id === "nm-heir-succession");
   const isSouthern = missionType === "SOUTHERN_BORDER";
@@ -282,42 +433,148 @@ export function BenefitEstimatePrintModal({
         </div>
 
         {/* Optional Quick-Fill Bar */}
-        <div className="bg-white border-b border-slate-200 px-4 py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
-          <div className="sm:col-span-3">
-            <label className="text-[10px] font-semibold text-slate-500">ยศ ชื่อ-สกุล (พิมพ์เพิ่มก่อนพิมพ์)</label>
-            <Input
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder={`${rankLabel} ...`}
-              className="h-7 text-xs mt-0.5"
-            />
+        <div className="bg-white border-b border-slate-200 px-4 py-2.5 space-y-2 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <div className="sm:col-span-3">
+              <label className="text-[10px] font-semibold text-slate-500">ยศ ชื่อ-สกุล (พิมพ์เพิ่มก่อนพิมพ์)</label>
+              <Input
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder={`${rankLabel} ...`}
+                className="h-7 text-xs mt-0.5"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="text-[10px] font-semibold text-slate-500">สังกัดในสนาม</label>
+              <Input
+                value={fieldUnit}
+                onChange={(e) => setFieldUnit(e.target.value)}
+                placeholder="เช่น ฉก.นราธิวาส"
+                className="h-7 text-xs mt-0.5"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="text-[10px] font-semibold text-slate-500">วันที่เกิดเหตุ</label>
+              <Input
+                type="date"
+                value={incidentDateStr}
+                onChange={(e) => setIncidentDateStr(e.target.value)}
+                className="h-7 text-xs mt-0.5"
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <label className="text-[10px] font-semibold text-slate-500">พฤติกรรมโดยสรุป</label>
+              <Input
+                value={summaryBehavior}
+                onChange={(e) => setSummaryBehavior(e.target.value)}
+                placeholder="ระบุเหตุการณ์ย่อสำหรับแสดงในใบประมาณการ..."
+                className="h-7 text-xs mt-0.5"
+              />
+            </div>
           </div>
-          <div className="sm:col-span-3">
-            <label className="text-[10px] font-semibold text-slate-500">สังกัดในสนาม</label>
-            <Input
-              value={fieldUnit}
-              onChange={(e) => setFieldUnit(e.target.value)}
-              placeholder="เช่น ฉก.นราธิวาส"
-              className="h-7 text-xs mt-0.5"
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <label className="text-[10px] font-semibold text-slate-500">วันที่เกิดเหตุ</label>
-            <Input
-              type="date"
-              value={incidentDateStr}
-              onChange={(e) => setIncidentDateStr(e.target.value)}
-              className="h-7 text-xs mt-0.5"
-            />
-          </div>
-          <div className="sm:col-span-4">
-            <label className="text-[10px] font-semibold text-slate-500">พฤติกรรมโดยสรุป</label>
-            <Input
-              value={summaryBehavior}
-              onChange={(e) => setSummaryBehavior(e.target.value)}
-              placeholder="ระบุเหตุการณ์ย่อสำหรับแสดงในใบประมาณการ..."
-              className="h-7 text-xs mt-0.5"
-            />
+
+          {/* Special Promotion & พ.ส.ร. Quick Edit Bar */}
+          <div className="grid grid-cols-2 sm:grid-cols-12 gap-2 pt-2 border-t border-slate-100 bg-amber-50/40 -mx-4 px-4 pb-1">
+            <div className="col-span-2 sm:col-span-3">
+              <label className="text-[10px] font-bold text-[#0f4c5c] flex items-center gap-1">
+                <Award className="h-3 w-3" />
+                หลักเกณฑ์ปูนบำเหน็จ (ข้อบังคับ กห.)
+              </label>
+              <select
+                value={promoRuleCode}
+                onChange={(e) => handlePromoRuleChange(e.target.value)}
+                className="w-full h-7 rounded-md border border-slate-300 bg-white px-2 text-[11px] mt-0.5"
+              >
+                {PROMOTION_RULE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="col-span-1 sm:col-span-1">
+              <label className="text-[10px] font-semibold text-slate-600">ปูนกี่ชั้น</label>
+              <select
+                value={promoSteps}
+                onChange={(e) => setPromoSteps(Number(e.target.value))}
+                className="w-full h-7 rounded-md border border-slate-300 bg-white px-1 text-[11px] mt-0.5"
+              >
+                <option value={0}>ไม่ปูน</option>
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => (
+                  <option key={s} value={s}>
+                    {s} ชั้น
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="col-span-1 sm:col-span-2">
+              <label className="text-[10px] font-semibold text-slate-600">แต่งตั้ง/เลื่อนยศเป็น</label>
+              <select
+                value={promotedRank}
+                onChange={(e) => setPromotedRank(e.target.value)}
+                className="w-full h-7 rounded-md border border-slate-300 bg-white px-1.5 text-[11px] mt-0.5"
+              >
+                {PROMOTED_RANK_OPTIONS.map((rk) => (
+                  <option key={rk} value={rk}>
+                    {rk}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="col-span-1 sm:col-span-1">
+              <label className="text-[10px] font-semibold text-slate-600">ระดับใหม่</label>
+              <select
+                value={promoLevel}
+                onChange={(e) => {
+                  const lv = e.target.value;
+                  setPromoLevel(lv);
+                  const st = getAvailableSalarySteps(lv);
+                  setPromoStep(st[0] ?? 1);
+                  setPromoCompStep(0);
+                }}
+                className="w-full h-7 rounded-md border border-slate-300 bg-white px-1 text-[11px] mt-0.5"
+              >
+                {SALARY_LEVEL_OPTIONS.map((lv) => (
+                  <option key={lv} value={lv}>
+                    {lv}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="col-span-1 sm:col-span-2">
+              <label className="text-[10px] font-semibold text-slate-600">ขั้นเงินเดือนใหม่</label>
+              <select
+                value={promoStep}
+                onChange={(e) => setPromoStep(Number(e.target.value))}
+                className="w-full h-7 rounded-md border border-slate-300 bg-white px-1 text-[11px] font-mono mt-0.5"
+              >
+                {promoSalarySteps.map((st) => (
+                  <option key={st} value={st}>
+                    ชั้น {formatSalaryStep(st)} ({getSalaryAmount(promoLevel, st).toLocaleString("th-TH")})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="col-span-1 sm:col-span-1">
+              <label className="text-[10px] font-semibold text-slate-600">เยียวยา</label>
+              <select
+                value={promoCompStep}
+                onChange={(e) => setPromoCompStep(Number(e.target.value))}
+                className="w-full h-7 rounded-md border border-slate-300 bg-white px-1 text-[11px] font-mono mt-0.5"
+              >
+                {promoCompSteps.map((st) => (
+                  <option key={st} value={st}>
+                    {st === 0 ? "0" : `${formatSalaryStep(st)}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="col-span-1 sm:col-span-2">
+              <label className="text-[10px] font-semibold text-slate-600">จำนวนเงิน (บาท)</label>
+              <div className="h-7 mt-0.5 rounded-md border border-teal-200 bg-teal-50 px-2 flex items-center justify-end font-mono font-bold text-[#0f4c5c] text-xs">
+                {isPromoActive ? promoDisplayAmount.toLocaleString("th-TH") : "-"}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -374,8 +631,8 @@ export function BenefitEstimatePrintModal({
                   <span style={shadedCell}>{fieldUnit || "-"}</span>
                 </div>
 
-                {/* Row 2: รับเงินเดือน (ระดับ / ชั้น / จำนวนเงิน / เยียวยา ตามคำสั่ง กห.160/2560) */}
-                <div style={{ display: "grid", gridTemplateColumns: "auto auto 0.6fr auto 0.5fr auto 0.8fr auto auto 0.5fr", gap: "5px", alignItems: "center" }}>
+                {/* Row 2: รับเงินเดือน (ระดับ / ชั้น / จำนวนเงิน / เยียวยา / พ.ส.ร.-เงินเพิ่ม ตามคำสั่ง กห.160/2560) */}
+                <div style={{ display: "grid", gridTemplateColumns: "auto auto 0.55fr auto 0.45fr auto 0.75fr auto auto 0.45fr auto 0.55fr auto", gap: "4px", alignItems: "center" }}>
                   <span style={{ fontWeight: 700 }}>รับเงินเดือน</span>
                   <span>ระดับ</span>
                   <span style={shadedCell}>{salaryLevel || "-"}</span>
@@ -388,12 +645,28 @@ export function BenefitEstimatePrintModal({
                   <span style={shadedCell}>
                     {compensationStep && compensationStep > 0 ? n(compensationStep) : "0"}
                   </span>
+                  <span>พ.ส.ร.</span>
+                  <span style={shadedCell}>
+                    {additionalPay > 0 ? formatMoney(additionalPay, useThaiNum) : "-"}
+                  </span>
+                  <span>บาท</span>
                 </div>
-                {compensationAmount && compensationAmount > 0 ? (
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: `${fontSizePt - 0.5}pt`, color: "#1e3a8a" }}>
-                    <span style={{ fontWeight: 700 }}>เงินเยียวยา (กห.ที่ ๑๖๐/๒๕๖๐):</span>
-                    <span style={shadedCell}>{formatMoney(compensationAmount, useThaiNum)}</span>
-                    <span>บาท/เดือน</span>
+                {(compensationAmount && compensationAmount > 0) || additionalPay > 0 ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", fontSize: `${fontSizePt - 0.5}pt`, color: "#1e3a8a" }}>
+                    {compensationAmount && compensationAmount > 0 ? (
+                      <span>
+                        <strong>เงินเยียวยา (กห.ที่ ๑๖๐/๒๕๖๐):</strong> {formatMoney(compensationAmount, useThaiNum)} บาท/เดือน
+                      </span>
+                    ) : null}
+                    {additionalPay > 0 ? (
+                      <span>
+                        <strong>รวมเงินเดือน + พ.ส.ร./เงินเพิ่ม:</strong>{" "}
+                        <span style={{ ...shadedCell, color: "#0f4c5c" }}>
+                          {formatMoney(salary + additionalPay, useThaiNum)}
+                        </span>{" "}
+                        บาท/เดือน
+                      </span>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -416,7 +689,7 @@ export function BenefitEstimatePrintModal({
                   <span style={{ fontWeight: 700, minWidth: "95px" }}>เวลาราชการปกติ</span>
                   <span style={shadedCell}>{n(normWholeYears)}</span><span>ปี</span>
                   <span style={shadedCell}>{n(normRemainMonths)}</span><span>เดือน</span>
-                  <span style={shadedCell}>{n(0)}</span><span>วัน</span>
+                  <span style={shadedCell}>{n(normRemainDays)}</span><span>วัน</span>
                 </div>
 
                 {/* Row 5: วันทวีคูณ */}
@@ -424,7 +697,7 @@ export function BenefitEstimatePrintModal({
                   <span style={{ fontWeight: 700, minWidth: "95px" }}>วันทวีคูณ</span>
                   <span style={shadedCell}>{n(multWholeYears)}</span><span>ปี</span>
                   <span style={shadedCell}>{n(multRemainMonths)}</span><span>เดือน</span>
-                  <span style={shadedCell}>{n(0)}</span><span>วัน</span>
+                  <span style={shadedCell}>{n(multRemainDays)}</span><span>วัน</span>
                 </div>
 
                 {/* Row 6: รวมเวลาราชการ */}
@@ -432,26 +705,33 @@ export function BenefitEstimatePrintModal({
                   <span style={{ fontWeight: 700, minWidth: "95px" }}>รวมเวลาราชการ</span>
                   <span style={shadedCell}>{n(totalWholeYears)}</span><span>ปี</span>
                   <span style={shadedCell}>{n(totalRemainMonths)}</span><span>เดือน</span>
-                  <span style={shadedCell}>{n(0)}</span><span>วัน</span>
+                  <span style={shadedCell}>{n(totalRemainDays)}</span><span>วัน</span>
                 </div>
 
-                {/* Row 7: พฤติกรรมโดยสรุป */}
-                <div style={{ display: "flex", alignItems: "baseline", gap: "6px", marginTop: "2px" }}>
-                  <span style={{ fontWeight: 700, whiteSpace: "nowrap" }}>พฤติกรรมโดยสรุป :</span>
-                  <span
-                    style={{
-                      flex: 1,
-                      borderBottom: "1px dotted #64748b",
-                      minHeight: "18px",
-                    }}
-                  >
-                    {summaryBehavior.trim() ||
-                      `กำลังพลปฏิบัติภารกิจ${MISSION_META[missionType].shortLabel} กรณี${LOSS_CASE_LABEL[lossCase]}จากการปฏิบัติหน้าที่`}
-                  </span>
+                {/* Row 7: พฤติกรรมโดยสรุป (ข้อความต่อทันที ไหลสุดขอบขวาก่อนขึ้นบรรทัดใหม่ ไม่เว้นว่าง) */}
+                <div
+                  style={{
+                    marginTop: "2px",
+                    textAlign: "left",
+                    overflowWrap: "anywhere",
+                    wordBreak: "break-all",
+                    whiteSpace: "normal",
+                    lineHeight: 1.45,
+                    borderBottom: "1px dotted #64748b",
+                    paddingBottom: "2px",
+                    minHeight: "18px",
+                    width: "100%",
+                  }}
+                >
+                  <strong style={{ marginRight: "4px" }}>พฤติกรรมโดยสรุป :</strong>
+                  {(
+                    summaryBehavior.trim() ||
+                    `กำลังพลปฏิบัติภารกิจ${MISSION_META[missionType].shortLabel} กรณี${LOSS_CASE_LABEL[lossCase]}จากการปฏิบัติหน้าที่`
+                  ).replace(/\s+/g, " ")}
                 </div>
               </div>
 
-              {/* การปูนบำเหน็จพิเศษ */}
+              {/* การปูนบำเหน็จพิเศษ (exact match to attached official RTA layout) */}
               <div
                 style={{
                   textAlign: "center",
@@ -461,12 +741,51 @@ export function BenefitEstimatePrintModal({
                   paddingTop: "4px",
                 }}
               >
-                การปูนบำเหน็จพิเศษ และ พ.ส.ร.
+                การปูนบำเหน็จพิเศษ
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "8px" }}>
-                <span style={{ fontWeight: 700 }}>ปูนบำเหน็จพิเศษ</span>
-                <span style={shadedCell}>{promotionSteps}</span>
-                <span style={{ color: "#334155" }}>{result.promotionNote}</span>
+              <div style={{ display: "flex", flexDirection: "column", gap: "4px", marginBottom: "8px" }}>
+                {/* Row 1: ปูนบำเหน็จพิเศษ [7] ชั้น แต่งตั้ง/เลื่อนชั้นยศ เป็น [ส.อ.] */}
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <span style={{ fontWeight: 700 }}>ปูนบำเหน็จพิเศษ</span>
+                  <span style={{ ...shadedCell, minWidth: "70px" }}>
+                    {promoSteps > 0 ? n(promoSteps) : "(ไม่ปูน)"}
+                  </span>
+                  <span style={{ fontWeight: 700 }}>ชั้น</span>
+                  <span style={{ fontWeight: 700, marginLeft: "8px" }}>แต่งตั้ง/เลื่อนชั้นยศ เป็น</span>
+                  <span style={{ ...shadedCell, minWidth: "72px" }}>
+                    {promotedRank && promotedRank !== "ไม่เลื่อน" ? promotedRank : "(ไม่เลื่อน)"}
+                  </span>
+                  {psrNote && (
+                    <span style={{ color: "#b91c1c", fontSize: `${Math.max(9.5, fontSizePt - 1.5)}pt` }}>
+                      {psrNote}
+                    </span>
+                  )}
+                </div>
+
+                {/* Row 2: เป็นได้รับเงินเดือน ระดับ [ป.1 ชั้น 7] เยียวยา [0] จำนวนเงิน [5,220] บาท */}
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <span style={{ fontWeight: 700 }}>เป็นได้รับเงินเดือน</span>
+                  <span>ระดับ</span>
+                  <span style={{ ...shadedCell, minWidth: "90px" }}>
+                    {isPromoActive ? `${promoLevel} ชั้น ${n(formatSalaryStep(promoStep))}` : "-"}
+                  </span>
+                  <span>เยียวยา</span>
+                  <span style={{ ...shadedCell, minWidth: "44px" }}>
+                    {isPromoActive ? n(formatSalaryStep(promoCompStep)) : "0"}
+                  </span>
+                  <span style={{ fontWeight: 700 }}>จำนวนเงิน</span>
+                  <span style={{ minWidth: "76px", textAlign: "right", fontWeight: 700 }}>
+                    {isPromoActive ? formatMoney(promoDisplayAmount, useThaiNum) : "-"}
+                  </span>
+                  <span>บาท</span>
+                </div>
+
+                {/* Legal Regulation Description */}
+                {promoNote && (
+                  <div style={{ fontSize: `${Math.max(9.5, fontSizePt - 1)}pt`, color: "#1e293b", paddingTop: "1px" }}>
+                    {promoNote}
+                  </div>
+                )}
               </div>
 
               {/* ประมาณการรายการสิทธิกำลังพล — 2-column Table (ทบ. | นอก ทบ.) */}
